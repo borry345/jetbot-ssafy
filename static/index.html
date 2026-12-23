@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AGV 관제</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="offline">
+  <header>
+    <div class="brand"><h1 id="agv">AGV</h1><span class="sub">실시간 관제</span><span id="demo" class="chip demo" hidden>데모 데이터</span></div>
+    <div id="link" class="pill" role="status"><i></i><span id="link-text">서버에 접속하는 중</span></div>
+  </header>
+
+  <div id="fault" class="banner fault" hidden></div>
+  <div id="prompt" class="banner ask" hidden>
+    <strong>⚠ AGV가 확인을 기다립니다</strong><span id="prompt-text"></span><span id="prompt-choices" class="choices"></span>
+  </div>
+
+  <main>
+    <section class="card mission">
+      <div class="label">지금 하는 일</div>
+      <div id="task" class="task">–</div>
+      <div class="chips"><span id="mode" class="chip">–</span><span id="state" class="chip">–</span></div>
+      <dl>
+        <dt>마지막 명령 결과</dt><dd id="result">–</dd>
+        <dt>마지막 정지 사유</dt><dd id="last-stop">–</dd>
+      </dl>
+    </section>
+
+    <section class="card robot">
+      <svg id="agv-art" viewBox="0 0 240 250" role="img" aria-label="AGV 진행 방향">
+        <g class="radar"><circle cx="120" cy="125" r="112"/><circle cx="120" cy="125" r="82"/><circle cx="120" cy="125" r="52"/></g>
+        <rect class="body" x="72" y="68" width="96" height="116" rx="22"/>
+        <rect id="wheel-l" class="wheel" x="48" y="96" width="22" height="60" rx="9"/>
+        <rect id="wheel-r" class="wheel" x="170" y="96" width="22" height="60" rx="9"/>
+        <circle class="lens" cx="120" cy="88" r="9"/>
+        <rect id="cargo" class="cargo" x="96" y="120" width="48" height="42" rx="7"/>
+        <path id="arrow-forward" class="arrow" d="M120 18 L146 50 H94 Z"/>
+        <path id="arrow-backward" class="arrow" d="M120 236 L94 204 H146 Z"/>
+        <path id="arrow-left" class="arrow" d="M8 126 L40 100 V152 Z"/>
+        <path id="arrow-right" class="arrow" d="M232 126 L200 152 V100 Z"/>
+      </svg>
+    </section>
+
+    <section class="tiles">
+      <div class="card tile"><div class="label"><i class="key s1"></i>왼쪽 바퀴</div><div class="value" id="left">–</div><div class="gauge s1"><b id="left-bar"></b></div></div>
+      <div class="card tile"><div class="label"><i class="key s2"></i>오른쪽 바퀴</div><div class="value" id="right">–</div><div class="gauge s2"><b id="right-bar"></b></div></div>
+      <div class="card tile"><div class="label">짐 적재</div><div class="value" id="carrying">–</div><div class="note">명령 이력 기준</div></div>
+      <div class="card tile"><div class="label">카메라</div><div class="value"><span id="fps">–</span><small> fps</small></div><div class="note" id="stream">–</div></div>
+    </section>
+
+    <section class="card chart wide">
+      <div class="head"><h2>바퀴 출력</h2><span class="legend"><i class="key s1"></i>왼쪽<i class="key s2"></i>오른쪽</span></div>
+      <div id="power-chart" class="plot"></div>
+    </section>
+    <section class="card chart">
+      <div class="head"><h2>카메라 수신 속도 (fps)</h2></div>
+      <div id="fps-chart" class="plot"></div>
+    </section>
+
+    <section class="card log">
+      <div class="head"><h2>최근 기록</h2><span class="note" id="count"></span></div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>시각</th><th>순번</th><th>모드</th><th>바퀴</th><th>작업</th><th class="num">왼쪽</th><th class="num">오른쪽</th><th>적재</th><th class="num">fps</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

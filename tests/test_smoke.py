@@ -48,7 +48,7 @@ def test_shutdown_without_ever_starting(qtbot):
     assert ctx.link_thread.isFinished() and ctx.uploader_thread.isFinished()
 
 
-@pytest.mark.parametrize("field, value", [("link", "mqtt"), ("uploader", "firebase")])
+@pytest.mark.parametrize("field, value", [("uploader", "firebase")])  # link = "mqtt"는 test_mqtt_agv_link.py
 def test_real_services_are_rejected_for_now(qtbot, field, value):
     base = Settings()
     with pytest.raises(ConfigError) as error:

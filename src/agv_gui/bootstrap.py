@@ -11,6 +11,7 @@ from agv_gui.services.agv_link import AgvLink
 from agv_gui.services.cloud_uploader import CloudUploader
 from agv_gui.services.mock_agv_link import MockAgvLink
 from agv_gui.services.mock_uploader import MockUploader
+from agv_gui.services.mqtt_agv_link import MqttAgvLink
 from agv_gui.ui.main_window import MainWindow
 from agv_gui.ui.record_table_model import command_table_model, sensing_table_model
 
@@ -96,7 +97,7 @@ def _make_link(settings: Settings) -> AgvLink:
     if settings.app.link == "mock":
         mock = settings.mock
         return MockAgvLink(settings.app.agv_id, mock.sensing_interval_ms, mock.send_delay_ms, mock.fail_sends)
-    raise ConfigError(f'[app] link: "{settings.app.link}"는 아직 구현되지 않았습니다 (P3 예정). "mock"을 쓰세요')
+    return MqttAgvLink(settings.app.agv_id, settings.mqtt)
 
 
 def _make_uploader(settings: Settings) -> CloudUploader:

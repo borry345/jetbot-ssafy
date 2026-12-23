@@ -25,7 +25,7 @@ _LINK_TEXT = {
 _MODE_TEXT = {"remote": "원격", "auto": "자동 작업 중", "idle": "원격 꺼짐"}
 _CARRYING_TEXT = {True: "실음", False: "비어 있음"}
 UNKNOWN = "-"
-LOCKED_NOTICE = "AGV가 작업 중입니다. 정지만 누를 수 있습니다."
+LOCKED_NOTICE = "AGV가 작업 중입니다. 정지와 영상만 누를 수 있습니다."
 IDLE_NOTICE = "AGV 화면에서 원격 켜기 필요"
 
 

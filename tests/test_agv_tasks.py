@@ -182,7 +182,7 @@ def test_auto_locks_the_screen_but_not_stop(ctx, qtbot):
     assert not any(widget.isEnabled() for widget in locked)
     assert [w.text() for w in (ui.lblMode, ui.lblTask, ui.lblCarrying, ui.lblResult)] == [
         "자동 작업 중", "정렬", "실음", "#20 align 실행 중"]
-    assert ui.lblNotice.text() == "AGV가 작업 중입니다. 정지만 누를 수 있습니다."
+    assert ui.lblNotice.text() == "AGV가 작업 중입니다. 정지와 영상만 누를 수 있습니다."
     qtbot.mouseRelease(ui.btnUp, Qt.LeftButton)
     assert ui.btnStop.isEnabled()
     qtbot.mouseClick(ui.btnStop, Qt.LeftButton)

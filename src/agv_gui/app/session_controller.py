@@ -1,0 +1,163 @@
+"""세션 상태 기계와 누름·뗌 해석 (명세서 3.3 App, 4장, 7.2).
+
+GUI 스레드에 산다. 서비스 객체를 직접 참조하지 않고 요청 Signal만 방출하며,
+bootstrap이 그 Signal을 서비스의 Slot에 연결한다.
+"""
+import logging
+from datetime import datetime
+from typing import Callable
+
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
+
+from agv_gui.domain.commands import CommandRegistry, CommandSpec
+from agv_gui.domain.records import CommandRecord, CommandStatus, SensingRecord
+from agv_gui.domain.sequence import SequenceCounter
+from agv_gui.domain.states import LinkState, SessionState
+
+log = logging.getLogger(__name__)
+
+
+class SessionController(QObject):
+    session_state_changed = Signal(object)  # SessionState
+    link_open_requested = Signal()
+    link_close_requested = Signal()
+    uploader_open_requested = Signal()
+    uploader_close_requested = Signal()
+    send_requested = Signal(int, dict)      # seq, payload
+    resend_requested = Signal(dict)         # payload
+    upload_requested = Signal(object)       # SensingRecord
+
+    def __init__(
+        self,
+        registry: CommandRegistry,
+        command_model,
+        sensing_model,
+        hold_repeat_ms: int = 200,
+        clock: Callable[[], datetime] = datetime.now,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._registry = registry
+        self._command_model = command_model
+        self._sensing_model = sensing_model
+        self._clock = clock
+        self._state = SessionState.IDLE
+        # 번호는 프로그램이 실행되는 동안 계속 증가한다 (FR-27).
+        self._command_seq = SequenceCounter()
+        self._sensing_seq = SequenceCounter()
+        # 지금 유효한 주행(hold) 명령. 한 번에 하나만 유효하다 (FR-17).
+        self._active: CommandSpec | None = None
+        self._cloud_state = LinkState.DISCONNECTED
+        self._link_closed = True
+        self._cloud_closed = True
+        self._resend_timer = QTimer(self)
+        self._resend_timer.setInterval(hold_repeat_ms)
+        self._resend_timer.timeout.connect(self._resend_active)
+        self._hold_repeat_ms = hold_repeat_ms
+
+    @property
+    def state(self) -> SessionState:
+        return self._state
+
+    # --- 세션 ---
+    @Slot()
+    def start(self) -> None:
+        if self._state is not SessionState.IDLE:
+            return
+        self._set_state(SessionState.STARTING)
+        self.link_open_requested.emit()
+        self.uploader_open_requested.emit()
+
+    @Slot()
+    def stop(self) -> None:
+        if self._state not in (SessionState.STARTING, SessionState.RUNNING):
+            return
+        # 주행 중이면 연결을 닫기 전에 정지를 먼저 보낸다 (FR-16).
+        self._release_active()
+        self._link_closed = False
+        self._cloud_closed = self._cloud_state is LinkState.ERROR
+        self._set_state(SessionState.STOPPING)
+        self.link_close_requested.emit()
+        self.uploader_close_requested.emit()
+
+    @Slot(object)
+    def on_link_state(self, state) -> None:
+        if state is LinkState.CONNECTED and self._state is SessionState.STARTING:
+            self._set_state(SessionState.RUNNING)
+        elif state is LinkState.DISCONNECTED and self._state is SessionState.STOPPING:
+            self._link_closed = True
+            self._finish_stopping()
+
+    @Slot(object)
+    def on_cloud_state(self, state) -> None:
+        self._cloud_state = state
+        if self._state is SessionState.STOPPING and state in (LinkState.DISCONNECTED, LinkState.ERROR):
+            self._cloud_closed = True
+            self._finish_stopping()
+
+    # --- 조종 ---
+    @Slot(str)
+    def on_command_pressed(self, command_id: str) -> None:
+        if self._state is not SessionState.RUNNING:
+            return
+        try:
+            spec = self._registry.get(command_id)
+        except KeyError:
+            log.warning("등록되지 않은 명령: %s", command_id)
+            return
+        self._execute(spec)
+        if spec.mode == "hold":
+            self._active = spec
+            if self._hold_repeat_ms > 0:
+                self._resend_timer.start()
+
+    @Slot(str)
+    def on_command_released(self, command_id: str) -> None:
+        if self._active is not None and self._active.id == command_id:
+            self._release_active()
+
+    @Slot()
+    def on_input_interrupted(self) -> None:
+        self._release_active()
+
+    @Slot(int, bool, str)
+    def on_command_result(self, seq: int, ok: bool, error: str) -> None:
+        status = CommandStatus.SENT if ok else CommandStatus.FAILED
+        # 그 행이 이미 15행 밖으로 밀려났으면 갱신할 것이 없다.
+        self._command_model.update(seq, status, error or None)
+
+    # --- 모니터링 ---
+    @Slot(str, dict, object)
+    def on_sensing(self, device_id: str, data: dict, device_ts) -> None:
+        if self._state is not SessionState.RUNNING:
+            return
+        record = SensingRecord(self._sensing_seq.next(), self._clock(), device_id, data, device_ts)
+        self._sensing_model.append(record)
+        self.upload_requested.emit(record)
+
+    # --- 내부 ---
+    def _set_state(self, state: SessionState) -> None:
+        self._state = state
+        self.session_state_changed.emit(state)
+
+    def _finish_stopping(self) -> None:
+        if self._link_closed and self._cloud_closed:
+            self._set_state(SessionState.IDLE)
+
+    def _execute(self, spec: CommandSpec) -> None:
+        """명령 1건을 기록하고 송신을 요청한다."""
+        seq = self._command_seq.next()
+        self._command_model.append(CommandRecord(seq, self._clock(), spec.id, spec.label))
+        self.send_requested.emit(seq, dict(spec.payload))
+
+    def _release_active(self) -> None:
+        """유효한 주행 명령이 있으면 끝내고 그 명령의 release 명령(정지)을 보낸다."""
+        if self._active is None:
+            return
+        spec, self._active = self._active, None
+        self._resend_timer.stop()
+        self._execute(self._registry.get(spec.release_id))
+
+    def _resend_active(self) -> None:
+        if self._active is not None:
+            self.resend_requested.emit(dict(self._active.payload))

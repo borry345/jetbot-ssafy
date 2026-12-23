@@ -1,0 +1,326 @@
+from datetime import datetime
+
+import pytest
+
+from agv_gui.app.session_controller import SessionController
+from agv_gui.domain.commands import CommandSpec, default_registry
+from agv_gui.domain.records import SensingRecord
+from agv_gui.domain.states import LinkState, SessionState
+from agv_gui.ui.record_table_model import command_table_model, sensing_table_model
+
+NOW = datetime(2026, 12, 23, 10, 15, 30)
+FORWARD, LEFT, STOP = {"cmd": "forward"}, {"cmd": "left"}, {"cmd": "stop"}
+
+
+class Rig:
+    """컨트롤러와 그 주변(모델, 방출 기록)을 묶은 테스트 도구."""
+
+    def __init__(self, capture, hold_repeat_ms=0, registry=None):
+        self.commands = command_table_model()
+        self.sensing = sensing_table_model()
+        self.ctl = SessionController(
+            registry or default_registry(), self.commands, self.sensing,
+            hold_repeat_ms=hold_repeat_ms, clock=lambda: NOW,
+        )
+        self.events = []  # 방출 순서 확인용: (이름, 인자...)
+        for name in (
+            "link_open_requested", "link_close_requested", "uploader_open_requested",
+            "uploader_close_requested", "send_requested", "resend_requested", "upload_requested",
+        ):
+            getattr(self.ctl, name).connect(lambda *args, n=name: self.events.append((n, *args)))
+        self.states = capture(self.ctl.session_state_changed)
+
+    def named(self, name):
+        return [event[1:] for event in self.events if event[0] == name]
+
+    @property
+    def sends(self):
+        return self.named("send_requested")
+
+    @property
+    def resends(self):
+        return [args[0] for args in self.named("resend_requested")]
+
+    def run(self):
+        self.ctl.start()
+        self.ctl.on_link_state(LinkState.CONNECTED)
+        self.ctl.on_cloud_state(LinkState.CONNECTED)
+
+    def closed(self):
+        self.ctl.on_link_state(LinkState.DISCONNECTED)
+        self.ctl.on_cloud_state(LinkState.DISCONNECTED)
+
+    def command_labels(self):
+        return [self.commands.index(r, 2).data() for r in range(self.commands.rowCount())]
+
+
+@pytest.fixture
+def rig(qtbot, capture):
+    return Rig(capture)
+
+
+def test_initial_state_is_idle(rig):
+    assert rig.ctl.state is SessionState.IDLE
+
+
+def test_start_requests_opens_and_goes_starting_then_running(rig):
+    rig.ctl.start()
+    assert rig.ctl.state is SessionState.STARTING
+    assert rig.events == [("link_open_requested",), ("uploader_open_requested",)]
+    rig.ctl.on_link_state(LinkState.CONNECTED)
+    assert rig.ctl.state is SessionState.RUNNING
+    assert rig.states == [(SessionState.STARTING,), (SessionState.RUNNING,)]
+
+
+def test_start_twice_requests_open_once(rig):
+    rig.ctl.start()
+    rig.ctl.start()
+    assert rig.named("link_open_requested") == [()]
+
+
+def test_commands_ignored_unless_running(rig):
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.start()
+    rig.ctl.on_command_pressed("forward")
+    assert rig.sends == [] and rig.commands.rowCount() == 0
+
+
+def test_press_sends_drive_and_release_sends_stop(rig):  # T-04
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_released("forward")
+    assert rig.sends == [(1, FORWARD), (2, STOP)]
+    assert rig.command_labels() == ["정지", "전진"]
+    assert [rig.commands.index(r, c).data() for r in (0, 1) for c in (0, 1, 3)] == [
+        "2", "2026-12-23 10:15:30", "대기",
+        "1", "2026-12-23 10:15:30", "대기",
+    ]
+
+
+def test_overlapping_holds_stop_only_on_active_release(rig):  # T-15
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("left")
+    rig.ctl.on_command_released("forward")
+    assert rig.sends == [(1, FORWARD), (2, LEFT)]
+    rig.ctl.on_command_released("left")
+    assert rig.sends == [(1, FORWARD), (2, LEFT), (3, STOP)]
+
+
+def test_release_without_press_does_nothing(rig):
+    rig.run()
+    rig.ctl.on_command_released("forward")
+    assert rig.sends == [] and rig.commands.rowCount() == 0
+
+
+def test_input_interrupted_sends_stop_once(rig):  # T-16
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_input_interrupted()
+    rig.ctl.on_input_interrupted()
+    assert rig.sends == [(1, FORWARD), (2, STOP)]
+    assert rig.command_labels() == ["정지", "전진"]
+
+
+def test_input_interrupted_without_hold_does_nothing(rig):
+    rig.run()
+    rig.ctl.on_input_interrupted()
+    assert rig.sends == []
+
+
+def test_stop_while_holding_sends_stop_before_close(rig):  # T-16
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.events.clear()
+    rig.ctl.stop()
+    assert rig.events == [
+        ("send_requested", 2, STOP),
+        ("link_close_requested",),
+        ("uploader_close_requested",),
+    ]
+    assert rig.ctl.state is SessionState.STOPPING
+
+
+def test_late_release_after_stop_does_nothing(rig):  # Review Focus 1
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.stop()
+    rig.closed()
+    rig.ctl.on_command_released("forward")
+    assert rig.sends == [(1, FORWARD), (2, STOP)]
+    assert rig.ctl.state is SessionState.IDLE
+
+
+def test_resend_repeats_without_adding_rows(qtbot, capture):  # T-17
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    qtbot.waitUntil(lambda: len(rig.resends) >= 3, timeout=2000)
+    assert set(map(str, rig.resends)) == {str(FORWARD)}
+    assert rig.commands.rowCount() == 1
+    rig.ctl.on_command_released("forward")
+    count = len(rig.resends)
+    qtbot.wait(50)
+    assert len(rig.resends) == count
+
+
+def test_resend_follows_active_command(qtbot, capture):
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("left")
+    before = len(rig.resends)
+    qtbot.waitUntil(lambda: len(rig.resends) >= before + 2, timeout=2000)
+    assert rig.resends[before:] == [LEFT] * (len(rig.resends) - before)
+
+
+def test_resend_stops_when_session_stops(qtbot, capture):
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.stop()
+    count = len(rig.resends)
+    qtbot.wait(50)
+    assert len(rig.resends) == count
+
+
+def test_zero_repeat_never_resends(rig, qtbot):
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    qtbot.wait(50)
+    assert rig.resends == []
+
+
+def test_click_command_sends_once_no_stop(qtbot, capture):
+    registry = default_registry()
+    registry.add(CommandSpec("horn", "경적", {"cmd": "horn"}))
+    rig = Rig(capture, registry=registry)
+    rig.run()
+    rig.ctl.on_command_pressed("horn")
+    rig.ctl.on_command_released("horn")
+    assert rig.sends == [(1, {"cmd": "horn"})]
+    assert rig.command_labels() == ["경적"]
+
+
+def test_click_command_does_not_cancel_active_hold(qtbot, capture):
+    registry = default_registry()
+    registry.add(CommandSpec("horn", "경적", {"cmd": "horn"}))
+    rig = Rig(capture, registry=registry)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("horn")
+    rig.ctl.on_command_released("forward")
+    assert [payload["cmd"] for _, payload in rig.sends] == ["forward", "horn", "stop"]
+
+
+def test_unknown_command_id_is_ignored(rig):
+    rig.run()
+    rig.ctl.on_command_pressed("warp")
+    assert rig.sends == [] and rig.commands.rowCount() == 0
+
+
+def test_command_result_updates_row(rig):
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_released("forward")
+    rig.ctl.on_command_result(1, True, "")
+    rig.ctl.on_command_result(2, False, "연결 끊김")
+    assert [rig.commands.index(r, 3).data() for r in (0, 1)] == ["실패(연결 끊김)", "전송됨"]
+
+
+def test_result_for_evicted_row_is_ignored(rig):  # Review Focus 3
+    rig.run()
+    for _ in range(8):
+        rig.ctl.on_command_pressed("forward")
+        rig.ctl.on_command_released("forward")
+    rig.ctl.on_command_result(1, True, "")
+    assert rig.commands.rowCount() == 15
+
+
+def test_sensing_gets_seq_time_and_upload(rig):
+    rig.run()
+    rig.ctl.on_sensing("agv01", {"battery": 87}, None)
+    rig.ctl.on_sensing("agv01", {"battery": 86}, "2026-12-23T10:15:31+09:00")
+    assert [rig.sensing.index(0, c).data() for c in range(4)] == ["2", "2026-12-23 10:15:30", "agv01", "battery=86"]
+    uploads = [args[0] for args in rig.named("upload_requested")]
+    assert uploads == [
+        SensingRecord(1, NOW, "agv01", {"battery": 87}, None),
+        SensingRecord(2, NOW, "agv01", {"battery": 86}, "2026-12-23T10:15:31+09:00"),
+    ]
+
+
+def test_sensing_ignored_when_not_running(rig):
+    rig.ctl.on_sensing("agv01", {"battery": 87}, None)
+    assert rig.sensing.rowCount() == 0 and rig.named("upload_requested") == []
+
+
+def test_link_drop_keeps_running(rig):
+    rig.run()
+    rig.ctl.on_link_state(LinkState.DISCONNECTED)
+    assert rig.ctl.state is SessionState.RUNNING
+
+
+def test_stop_goes_idle_when_both_closed(rig):
+    rig.run()
+    rig.ctl.stop()
+    rig.ctl.on_link_state(LinkState.DISCONNECTED)
+    assert rig.ctl.state is SessionState.STOPPING
+    rig.ctl.on_cloud_state(LinkState.DISCONNECTED)
+    assert rig.ctl.state is SessionState.IDLE
+    assert rig.states[-2:] == [(SessionState.STOPPING,), (SessionState.IDLE,)]
+
+
+def test_stop_when_idle_does_nothing(rig):
+    rig.ctl.stop()
+    assert rig.events == [] and rig.states == []
+
+
+def test_stop_during_starting_returns_to_idle(rig):  # Review Focus 2
+    rig.ctl.start()
+    rig.ctl.stop()
+    assert rig.ctl.state is SessionState.STOPPING
+    rig.closed()
+    assert rig.ctl.state is SessionState.IDLE
+
+
+def test_late_connected_during_stopping_does_not_resume(rig):  # Review Focus 2
+    rig.ctl.start()
+    rig.ctl.stop()
+    rig.ctl.on_link_state(LinkState.CONNECTED)
+    assert rig.ctl.state is SessionState.STOPPING
+    rig.closed()
+    assert rig.ctl.state is SessionState.IDLE
+
+
+def test_start_during_stopping_is_ignored(rig):  # Review Focus 2
+    rig.run()
+    rig.ctl.stop()
+    rig.events.clear()
+    rig.ctl.start()
+    assert rig.events == [] and rig.ctl.state is SessionState.STOPPING
+
+
+def test_cloud_error_does_not_block_idle(rig):
+    rig.ctl.start()
+    rig.ctl.on_link_state(LinkState.CONNECTED)
+    rig.ctl.on_cloud_state(LinkState.ERROR)
+    assert rig.ctl.state is SessionState.RUNNING
+    rig.ctl.stop()
+    rig.ctl.on_link_state(LinkState.DISCONNECTED)
+    assert rig.ctl.state is SessionState.IDLE
+
+
+def test_numbers_continue_after_restart(rig):  # T-14
+    rig.run()
+    for _ in range(10):
+        rig.ctl.on_command_pressed("forward")
+        rig.ctl.on_command_released("forward")
+    rig.ctl.on_sensing("agv01", {}, None)
+    rig.ctl.stop()
+    rig.closed()
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_sensing("agv01", {}, None)
+    assert rig.sends[-1] == (21, FORWARD)
+    assert [rig.commands.index(r, 0).data() for r in range(15)] == [str(n) for n in range(21, 6, -1)]
+    assert rig.sensing.index(0, 0).data() == "2"

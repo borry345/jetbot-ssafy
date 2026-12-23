@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.1 |
+| 문서 버전 | v1.2 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 |
 | 관련 문서 | [01-project-plan.md](01-project-plan.md) (기획서), [02-specification.md](02-specification.md) (명세서) |
@@ -97,11 +97,12 @@ Python 프로젝트이므로 "빌드"는 다음 세 가지가 오류 없이 끝�
 |---|---|---|---|
 | 단위·화면 테스트 | Domain, App, UI (Mock 사용) | **모든 태스크에서 필수** | `python -m pytest -m "not integration"` |
 | 계층 규칙 검사 | UI에 통신 라이브러리 import 없음, Domain에 Qt import 없음 (T-13) | **모든 태스크에서 필수** | 위 명령에 포함 |
-| MQTT 통합 테스트 | 로컬 브로커 사용 (T-08, T-10, T-18) | P3 이후, `services/mqtt_agv_link.py` 또는 MQTT 설정을 건드린 태스크 | `python -m pytest -m mqtt` |
+| MQTT 통합 테스트 | 테스트가 직접 띄우는 로컬 Mosquitto 사용 (T-08, T-09, T-10, T-18) | P3 이후, `services/mqtt_agv_link.py`, `services/mqtt_codec.py`, `tools/fake_agv.py` 또는 MQTT 설정을 건드린 태스크 | `python -m pytest -m mqtt` |
 | Firebase 통합 테스트 | 테스트용 프로젝트 사용 (T-11) | P4 이후, `services/firebase_uploader.py`를 건드린 태스크 | `python -m pytest -m firebase` |
 | 수동 검증 | T-06, T-07, T-09, T-12 | 해당 항목의 단계 완료 판정 시 | 3.5의 기록 양식 |
 
 - 태스크가 새 동작을 추가하면 그 동작을 확인하는 테스트가 같은 커밋에 있어야 한다. 테스트 없는 기능 추가는 반려 사유다 (증거: 해당 요구사항 ID를 다루는 테스트가 없음).
+- MQTT 통합 테스트에는 Mosquitto 실행 파일이 필요하다. 환경변수 `MOSQUITTO_EXE` → PATH → `C:\Program Files\mosquitto\mosquitto.exe` 순으로 찾고, 없으면 skip한다. **필수 검증에서 skip이 나오면 통과가 아니다**. 테스트는 127.0.0.1의 빈 포트에 자기 브로커를 띄우고 그것만 끄며, 이미 돌고 있는 Mosquitto 서비스와 1883 포트는 쓰지 않는다.
 - 통합 테스트는 실제 AGV와 운영용 Firebase 데이터를 쓰지 않는다.
 
 ### 3.3 스크린샷 (UI 변경 태스크)
@@ -194,5 +195,6 @@ Python 프로젝트이므로 "빌드"는 다음 세 가지가 오류 없이 끝�
 ## 7. 변경 이력
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v1.2 | 2026-12-23 | P3: MQTT 통합 테스트 대상과 Mosquitto 조건 확정 |
 | v1.1 | 2026-12-23 | P1~P2 구현에 맞춰 3장의 명령어 확정, 스크린샷 도구와 창 크기 해석 명시 |
 | v1.0 | 2026-12-23 | 최초 작성 (요청자가 제시한 6개 원칙을 프로젝트에 맞게 구체화) |

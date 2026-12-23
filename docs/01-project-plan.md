@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.1 |
+| 문서 버전 | v1.2 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 (P0 완료) |
 | 관련 문서 | [02-specification.md](02-specification.md) (기능·설계 명세서), [03-verification-policy.md](03-verification-policy.md) (검증 정책) |
@@ -97,7 +97,12 @@ Raspberry Pi 5(이하 RBP5)에서 실행되는 데스크톱 GUI 프로그램. �
 | **P5 현장 적용** | RBP5 자동 실행, 로그, 실제 AGV 연동 시험 | 실기 주행 시험 체크리스트 통과 | 전체 |
 | **P6 확장** | 추가 조종 기능(속도, 리프트, 경적 등) | 명령 정의 추가만으로 버튼 동작 | 전체 |
 
-> 현재 위치: **P1 완료, P2는 PC에서 완료 (RBP5 실기 확인과 수동 검증 T-06·T-07 남음)**. 2026-12-23 요청자 승인으로 GUI 구현을 시작했다. 실제 통신(MQTT, Firebase)은 아직 시도하지 않으며 Mock으로만 동작한다. 검증 기록: [verification-log.md](verification-log.md)
+> 현재 위치: **P1 완료, P2는 PC에서 완료 (RBP5 실기 확인과 수동 검증 T-06·T-07 남음), P3는 PC 안의 Mosquitto와 가짜 AGV로 구현 (검증자 판정과 수동 검증 T-09 남음)**. 기본 설정은 계속 Mock이며, 실제 AGV와 외부 브로커에는 아직 접속하지 않았다. Firebase는 시도하지 않았다. 검증 기록: [verification-log.md](verification-log.md)
+
+**가짜 AGV로 확인하는 방법** (실제 장비 없이, 이 PC의 Mosquitto 사용)
+1. `config/config.example.toml`을 `config/config.toml`로 복사하고 `[app] link = "mqtt"`로 바꾼다.
+2. `python tools/fake_agv.py --host 127.0.0.1 --port 1883 --agv-id agv01 --interval 1.0`
+3. 다른 창에서 `python -m agv_gui.main`을 실행해 **시작**을 누른다. 버튼을 누르고 떼면 가짜 AGV 창에 명령이, Sensing Table에 `battery`, `speed`, `state`가 보인다.
 
 ---
 
@@ -165,5 +170,6 @@ AGV도 요청자 본인이 만든다. 따라서 아래는 다른 사람과 합�
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v0.1 | 2026-12-23 | 초안 작성 |
+| v1.2 | 2026-12-23 | P3(MQTT) 구현 반영, 가짜 AGV로 확인하는 방법 추가 |
 | v1.1 | 2026-12-23 | P1~P2(Mock 기반 GUI) 구현 반영. 5.2를 본인 구현 규약으로 수정 |
 | v1.0 | 2026-12-23 | 누름/뗌 주행 방식, 항목 번호 추가. 미결 사항 확정. 안전 정지 대책 추가 |

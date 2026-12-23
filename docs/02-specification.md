@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.1 |
+| 문서 버전 | v1.2 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 |
 | 관련 문서 | [01-project-plan.md](01-project-plan.md) (기획서) |
@@ -154,7 +154,7 @@
 
 #### App
 - **`SessionController`** — GUI 스레드에 거주. 4장의 상태 기계를 소유. 누름·뗌을 명령으로 해석한다: `command_pressed`를 받으면 `CommandRecord`를 만들어 테이블에 추가하고 AgvLink로 송신 요청하며, `hold` 명령이면 "현재 유효한 주행 명령"으로 기억하고 재송신 타이머를 켠다. `command_released`가 현재 유효한 명령의 것이면 타이머를 끄고 `release_id` 명령(정지)을 같은 경로로 기록·송신한다. `input_interrupted`나 세션 정지 시에도 유효한 주행 명령이 있으면 정지를 송신한다. `sensing_received`를 받으면 항목 번호를 붙여 테이블에 추가하고 CloudUploader로 업로드 요청.
-  `SessionController`는 서비스 객체를 직접 참조하지 않는다. 요청 Signal(`link_open_requested`, `link_close_requested`, `send_requested(seq, payload)`, `resend_requested(payload)`, `uploader_open_requested`, `uploader_close_requested`, `upload_requested(record)`)을 방출하고, `bootstrap`이 이를 서비스의 Slot에 연결한다.
+  `SessionController`는 서비스 객체를 직접 참조하지 않는다. 요청 Signal(`link_open_requested`, `link_close_requested`, `send_requested(seq, payload)`, `resend_requested(seq, payload)`, `uploader_open_requested`, `uploader_close_requested`, `upload_requested(record)`)을 방출하고, `bootstrap`이 이를 서비스의 Slot에 연결한다.
 - **`bootstrap`** — 설정 로딩 → 구현체 선택(Mock/실제) → 객체 생성 → 스레드 배치 → Signal 연결 → 창 표시. 종료 시 역순 정리.
 
 #### Service
@@ -164,13 +164,13 @@
   | Slot | `open()` | 연결 시작 |
   | Slot | `close()` | 연결 종료 |
   | Slot | `send(seq: int, payload: dict)` | 명령 송신 (결과를 `command_result`로 회신) |
-  | Slot | `resend(payload: dict)` | 누름 유지 중 재송신 (결과 회신 없음, 실패 시 버림) |
+  | Slot | `resend(seq: int, payload: dict)` | 누름 유지 중 재송신. `seq`는 원래 명령의 번호 (결과 회신 없음, 실패 시 버림) |
   | Signal | `state_changed(state)` | `DISCONNECTED` / `CONNECTING` / `CONNECTED` / `ERROR` |
   | Signal | `sensing_received(device_id: str, data: dict, device_ts)` | 센싱 수신 (번호와 수신 시각은 `SessionController`가 붙인다) |
   | Signal | `command_result(seq: int, ok: bool, error: str)` | 송신 결과 |
   - **구현 규칙**: 인터페이스(부모 클래스)의 메서드에는 `@Slot`을 붙이지 않고 **구현체에서만** `@Slot`을 붙인다. PySide6에서는 `@Slot`이 붙은 부모 메서드를 자식이 `@Slot`으로 재정의하면 큐 연결이 무시되어 호출한 쪽(GUI) 스레드에서 실행된다. `CloudUploader`도 같다. `tests/test_mock_services.py`가 검사한다.
   - `MockAgvLink`: 타이머로 가짜 센싱 데이터를 생성, 송신은 항상 성공 처리 (옵션으로 실패·지연 주입).
-  - `MqttAgvLink`: paho-mqtt 사용. 토픽·페이로드 변환(코덱)을 내부에 격리.
+  - `MqttAgvLink`: paho-mqtt 사용. 토픽·페이로드 변환은 `mqtt_codec.py`(Qt·paho 무관)에 격리. 동작 규칙은 6.1.5.
 - **`CloudUploader` (인터페이스)**
   | 구분 | 이름 | 설명 |
   |---|---|---|
@@ -205,8 +205,10 @@
 | `STOPPING` | 비활성 | 비활성 | 연결 정리 중 |
 
 - `RUNNING` 중 AGV 연결이 끊기면 상태는 `RUNNING`을 유지하고 연결 표시만 바뀐다. AgvLink가 자동 재접속한다. 그동안 누른 명령은 7.2에 따라 처리한다.
+- 연결이 끊기거나 유효한 주행 명령의 송신이 실패하면 **진행 중이던 누름을 버린다**. 재송신을 멈추고, 정지 행은 만들지 않는다. 버튼을 계속 누르고 있어도 재접속 뒤 AGV가 다시 움직이지 않으며, 다시 움직이려면 버튼을 새로 눌러야 한다.
 - `RUNNING`을 벗어날 때(정지 요청, 창 닫기) 유효한 주행 명령이 있으면 정지 명령을 먼저 송신한 뒤 연결을 닫는다.
 - 재접속에 성공하면 AgvLink는 정지 명령을 1회 송신한다 (끊긴 동안 정지가 전달되지 않았을 가능성 대비).
+- `STOPPING`이 3000 ms 넘게 이어지면(서비스가 닫힘을 알리지 않음) 경고 로그를 남기고 `IDLE`로 돌아간다.
 - Cloud 연결 실패는 세션 상태에 영향을 주지 않는다 (표시와 로그만).
 
 ---
@@ -240,7 +242,7 @@
 [Link→GUI] command_result(12, ok, error)                       ← 큐 연결
 [GUI] SessionController: #12 행 상태 갱신 (SENT / FAILED)
 
-[GUI] (누르는 동안 200 ms마다) AgvLink.resend(payload)          ← 테이블 기록 없음
+[GUI] (누르는 동안 200 ms마다) AgvLink.resend(12, payload)      ← 테이블 기록 없음
 
 [GUI] 버튼 뗌 → MainWindow.command_released("forward")
 [GUI] SessionController: 재송신 타이머 정지 → CommandRecord(#13, 정지, PENDING) → 테이블 추가
@@ -261,6 +263,8 @@
 창 닫기 → SessionController 정지 → AgvLink.close(), CloudUploader.close()
 → 각 QThread.quit() → wait() → 프로그램 종료
 ```
+- `close()`는 서비스 스레드에서, 앞서 요청한 일(정지 송신 등)이 처리된 뒤 실행된다. 스레드는 그 다음에 끝난다.
+- 서비스 하나를 기다리는 시간은 최대 2000 ms다. 넘으면 오류 로그를 남기고 다음 서비스로 넘어간다. 스레드를 강제 종료(`terminate()`)하지 않으며, 남은 스레드는 프로세스가 끝날 때 함께 사라진다.
 
 ### 5.4 고속 수신 대비 [제안, P3 이후 필요 시]
 센싱 유입이 초당 수십 건 이상이면 테이블 갱신을 일정 주기(예: 100 ms)로 묶어 반영한다. 15건 규칙과 Firebase 전송은 영향받지 않는다.
@@ -286,7 +290,7 @@ MQTT 규약은 RBP5 기준안이다. AGV 쪽과 다르면 설정 파일과 `Mqtt
 | `forward` / `backward` / `left` / `right` | 정지 명령이 올 때까지 해당 동작 지속 |
 | `stop` | 정지 |
 
-`seq`는 Command Table의 항목 번호와 같다. 재송신(6.1.3) 메시지는 원래 명령의 `seq`를 그대로 쓴다.
+`seq`는 Command Table의 항목 번호와 같다. 재송신(6.1.3) 메시지는 원래 명령의 `seq`를 그대로 쓴다. RBP5가 스스로 내는 `stop`(유언, 재접속 정지)은 `seq = 0`이며 Command Table에 행이 없다 (재접속 정지는 로그에 남긴다). 유언의 `ts`는 발행 시각이 아니라 접속을 시도한 시각이다.
 
 #### 6.1.2 센싱 페이로드
 
@@ -301,7 +305,7 @@ MQTT 규약은 RBP5 기준안이다. AGV 쪽과 다르면 설정 파일과 `Mqtt
 | 재송신 | 누르는 동안 같은 주행 명령을 `hold_repeat_ms`(기본 200) 주기로 재발행. QoS 0 | RBP5 |
 | 시간 초과 정지 | 주행 명령 수신 후 500 ms 안에 같은 명령이 다시 오지 않으면 스스로 정지 | **AGV (A-4, 합의 필요)** |
 | 유언 메시지 | RBP5가 브로커 접속 시 Last Will로 명령 토픽에 `stop`을 등록. RBP5가 비정상 이탈하면 브로커가 발행 | RBP5 |
-| 재접속 정지 | 재접속 직후 `stop` 1회 발행 | RBP5 |
+| 재접속 정지 | 재접속 직후 다른 명령보다 먼저 `stop` 1회 발행. 끊긴 채 세션을 끝냈다가 다시 시작한 경우도 포함 | RBP5 |
 
 AGV 쪽 시간 초과 정지가 없으면 재송신은 무해한 중복일 뿐이며, `hold_repeat_ms = 0`으로 끌 수 있다.
 
@@ -309,6 +313,23 @@ AGV 쪽 시간 초과 정지가 없으면 재송신은 무해한 중복일 뿐�
 - 명령 메시지는 retain하지 않는다 (재접속 시 과거 명령이 재실행되는 것을 방지).
 - JSON이 아닌 메시지나 형식 오류는 버리고 로그에 남긴다. 프로그램은 계속 동작한다.
 - 토픽 이름, `agv_id`, QoS는 모두 설정 파일 값이다.
+- 센싱 메시지는 JSON 객체이고 `data`가 객체여야 한다. `ts`는 문자열이면 쓰고 아니면 없는 것으로 본다.
+
+#### 6.1.5 연결과 송신 결과 (`MqttAgvLink`)
+주행 명령이 **늦게 전달되거나 다시 전달되지 않게** 하는 것이 목적이다.
+
+| 상황 | 동작 |
+|---|---|
+| `open()` | `CONNECTING` → 접속되면 `CONNECTED`. 첫 접속에 실패하는 동안에는 `CONNECTING`을 유지하며 재시도 |
+| 예기치 않은 끊김 | `DISCONNECTED`. 재시도 중에도 유지하고 다시 붙으면 `CONNECTED` |
+| 재접속 간격 | 1초부터 2배씩, 최대 5초. 시도마다 새 paho 클라이언트를 만들어 옛 메시지가 다시 나가지 않게 한다 |
+| 끊긴 동안의 `send` | 발행하지 않고 즉시 `실패(연결 끊김)`. 응답을 기다리던 명령도 끊기면 같은 사유로 실패 |
+| PUBACK이 2000 ms 안에 없음 | `실패(응답 없음)`. 이어서 연결을 버리고 재접속한다 (전송 버퍼에 남은 명령이 뒤늦게 전달되는 것을 막고, 유언과 재접속 정지로 AGV를 세운다) |
+| 비정상 종료 | 소켓을 RST로 닫아 보내지 못한 데이터를 버린다 |
+| 다른 연결에서 보낸 명령의 `resend` | 버린다 |
+| `close()` | 남은 응답을 최대 500 ms 기다린 뒤 정상 DISCONNECT (유언 발행 안 됨) → `DISCONNECTED` |
+
+클라이언트 ID는 `agv-gui-{agv_id}-{무작위 8자}`이고 `open()`마다 새로 만든다. clean session을 쓴다.
 
 ### 6.2 Firebase (Cloud Firestore)
 - 인증: 서비스 계정 키 파일 (경로는 설정 파일, 파일은 `secrets/`에 두고 저장소 제외).
@@ -333,6 +354,9 @@ port = 1883
 command_topic = "agv/{agv_id}/command"
 sensing_topic = "agv/{agv_id}/sensing"
 hold_repeat_ms = 200       # 누름 유지 중 재송신 주기, 0이면 끔
+command_qos = 1            # 조종 명령 QoS (0~2)
+sensing_qos = 0            # 센싱 수신 QoS (0~2)
+keepalive_s = 5            # 연결 확인 주기(초), 1 이상
 
 [firebase]
 credential_path = "secrets/service-account.json"
@@ -344,7 +368,7 @@ send_delay_ms = 0            # 송신 지연 주입 (T-06은 3000)
 fail_sends = false           # true면 모든 송신 실패
 ```
 
-`config/config.toml`이 없으면 위 값이 기본값으로 쓰인다. 값이 틀리면 어느 절의 어느 항목이 틀렸는지 알리고 실행하지 않는다. `link = "mqtt"`와 `uploader = "firebase"`는 각각 P3, P4에서 구현하며 그 전에는 설정 오류로 처리한다.
+`config/config.toml`이 없으면 위 값이 기본값으로 쓰인다. 값이 틀리면 어느 절의 어느 항목이 틀렸는지 알리고 실행하지 않는다. `uploader = "firebase"`는 P4에서 구현하며 그 전에는 설정 오류로 처리한다.
 
 ---
 
@@ -389,7 +413,7 @@ fail_sends = false           # true면 모든 송신 실패
 | `RUNNING`, 주행 버튼 뗌 | Command Table에 `정지`를 추가하고 송신 |
 | 전진을 누른 채 좌회전을 누름 | `좌회전` 기록·송신 (정지 없음). 이후 전진을 떼면 아무 일도 없고, 좌회전을 떼면 `정지` |
 | 누른 채 창 포커스 상실 / 세션 정지 / 창 닫기 | `정지` 자동 기록·송신 |
-| `RUNNING`, AGV 연결 끊김 | 누름 → `실패(연결 끊김)`로 기록. 주행 명령은 보관하지 않으며 재접속 후 재전송하지 않는다. 정지만 재접속 직후 1회 송신 |
+| `RUNNING`, AGV 연결 끊김 | 누름 → `실패(연결 끊김)`로 기록. 누르고 있던 명령도 버린다 (4장). 주행 명령은 보관하지 않으며 재접속 후 재전송하지 않는다. 정지만 재접속 직후 1회 송신 |
 | 확장 영역의 1회 실행형 버튼 클릭 | 명령 1건 기록·송신 (정지 없음) |
 | 16번째 기록 추가 | 가장 오래된 행 제거, 새 행이 맨 위. 번호는 계속 증가 |
 | 정지 후 재시작 | 테이블 내용과 번호 유지 |
@@ -443,7 +467,8 @@ rbp5-mqtt/
 │   ├─ services/
 │   │   ├─ agv_link.py         AgvLink 인터페이스
 │   │   ├─ mock_agv_link.py
-│   │   ├─ mqtt_agv_link.py    (P3)
+│   │   ├─ mqtt_agv_link.py    paho-mqtt 링크 (6.1.5)
+│   │   ├─ mqtt_codec.py       MQTT 페이로드 변환
 │   │   ├─ cloud_uploader.py   CloudUploader 인터페이스
 │   │   ├─ mock_uploader.py
 │   │   └─ firebase_uploader.py (P4)
@@ -456,7 +481,8 @@ rbp5-mqtt/
 │       └─ record_table_model.py
 ├─ tests/
 ├─ tools/
-│   └─ screenshots.py          검증용 스크린샷 생성 (검증 정책 3.3)
+│   ├─ screenshots.py          검증용 스크린샷 생성 (검증 정책 3.3)
+│   └─ fake_agv.py             가짜 AGV: 명령 출력, 센싱 발행, 500 ms 시간 초과 정지 (A-4 참고 구현)
 ├─ pyproject.toml, pytest.ini
 └─ requirements.txt
 ```
@@ -494,5 +520,6 @@ rbp5-mqtt/
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v0.1 | 2026-12-23 | 초안 작성 |
+| v1.2 | 2026-12-23 | P3 MQTT 반영: 6.1.5 추가(재접속, 응답 제한 시간, 종료), 링크가 내는 `stop`은 `seq = 0`, `resend`에 `seq` 추가, 끊기면 누름 폐기, STOPPING·종료 제한 시간, `[mqtt]` QoS·keepalive 설정, 구조 갱신 |
 | v1.1 | 2026-12-23 | 코드 리뷰 반영: FR-17에 `release_id`가 다른 hold 명령 겹침 규칙 추가, 명령 등록 검증 추가. P1~P2 구현 반영: 7.1 그림을 좌우 배치로 교체, `[mock]` 설정 추가, 서비스 인터페이스의 `@Slot` 구현 규칙 추가, 프로젝트 구조 갱신 |
 | v1.0 | 2026-12-23 | 주행 버튼을 누름 유지형으로 변경 (FR-12, FR-15~19), 항목 번호 추가 (FR-26~28), 안전 정지 규약 추가 (6.1.3), 테이블 열 구성·기술 선택 확정 |

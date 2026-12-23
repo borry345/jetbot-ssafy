@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, Slot
 
 from agv_gui.app.session_controller import SessionController
-from agv_gui.config import ConfigError, Settings
+from agv_gui.config import Settings
 from agv_gui.domain.commands import CommandRegistry, default_registry
 from agv_gui.services.agv_link import AgvLink
 from agv_gui.services.cloud_uploader import CloudUploader
@@ -110,7 +110,10 @@ def _make_link(settings: Settings) -> AgvLink:
 def _make_uploader(settings: Settings) -> CloudUploader:
     if settings.app.uploader == "mock":
         return MockUploader()
-    raise ConfigError(f'[app] uploader: "{settings.app.uploader}"는 아직 구현되지 않았습니다 (P4 예정). "mock"을 쓰세요')
+    # firebase를 쓸 때만 불러온다. Mock 실행에는 firebase-admin이 필요 없다.
+    from agv_gui.services.firebase_uploader import FirebaseUploader
+
+    return FirebaseUploader(settings.app.agv_id, settings.firebase)
 
 
 def _start_in_thread(service: QObject, name: str) -> QThread:

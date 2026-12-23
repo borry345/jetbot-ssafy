@@ -1,11 +1,13 @@
 """B-3: Mock 모드로 창을 띄워 시작 → 종료 → 닫기까지 오류와 잔류 스레드 없이 끝나는지 확인한다."""
+import subprocess
+import sys
 from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import Qt, QThread
 
 from agv_gui.bootstrap import build
-from agv_gui.config import ConfigError, Settings
+from agv_gui.config import Settings
 from agv_gui.domain.states import SessionState
 
 
@@ -48,12 +50,31 @@ def test_shutdown_without_ever_starting(qtbot):
     assert ctx.link_thread.isFinished() and ctx.uploader_thread.isFinished()
 
 
-@pytest.mark.parametrize("field, value", [("uploader", "firebase")])  # link = "mqtt"는 test_mqtt_agv_link.py
-def test_real_services_are_rejected_for_now(qtbot, field, value):
+def test_firebase_setting_selects_the_firebase_uploader(qtbot, tmp_path):  # NFR-06
+    from agv_gui.services.firebase_uploader import FirebaseUploader
+
     base = Settings()
-    with pytest.raises(ConfigError) as error:
-        build(replace(base, app=replace(base.app, **{field: value})))
-    assert field in str(error.value)
+    ctx = build(replace(
+        base,
+        app=replace(base.app, uploader="firebase"),
+        firebase=replace(base.firebase, credential_path=str(tmp_path / "none.json")),
+    ))
+    qtbot.addWidget(ctx.window)
+    assert type(ctx.uploader) is FirebaseUploader
+    assert ctx.uploader.thread() is ctx.uploader_thread and ctx.uploader_thread is not QThread.currentThread()
+    assert ctx.shutdown() is True
+
+
+def test_mock_run_does_not_load_firebase():
+    """기본 실행은 firebase-admin 없이도 되고, 그것 때문에 느려지지 않는다."""
+    code = (
+        "import sys; from PySide6.QtWidgets import QApplication; app = QApplication([])\n"
+        "from agv_gui.bootstrap import build; from agv_gui.config import Settings\n"
+        "ctx = build(Settings()); assert ctx.shutdown()\n"
+        "print([m for m in sys.modules if m.startswith(('firebase_admin', 'google', 'grpc')) or 'firebase' in m])"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=30)
+    assert done.stdout.strip() == b"[]", done.stderr.decode(errors="replace")
 
 
 def test_shutdown_while_holding_sends_stop_and_finishes(qtbot):  # FR-16: 창 닫기

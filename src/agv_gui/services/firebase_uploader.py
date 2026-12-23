@@ -8,6 +8,7 @@ import logging
 import queue
 import re
 import threading
+import uuid
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal, Slot
@@ -188,6 +189,42 @@ class _Worker(threading.Thread):
                 answer = _describe_write_error(error, getattr(writer, "identities", ()))
             self._uploader._write_answered.emit(self._session, *answer)
         writer.close()
+
+
+class FirestoreWriter:
+    """firebase-admin으로 Firestore에 쓰는 기록기.
+
+    firebase는 여기서 import한다. 불러오는 데 시간이 걸리므로 보조 스레드에서 하게 하려는 것이다.
+    """
+
+    def __init__(self, credential_path: str) -> None:
+        import firebase_admin
+        from firebase_admin import credentials, firestore
+
+        credential = credentials.Certificate(credential_path)
+        self._app = firebase_admin.initialize_app(credential, name=f"agv-gui-{uuid.uuid4().hex}")
+        try:
+            self.client = firestore.client(self._app)
+        except Exception:
+            self.close()
+            raise
+        # 오류 메시지에 섞여 나올 수 있어 로그에서 가릴 값 (긴 것부터)
+        self.identities = (credential.service_account_email, credential.project_id)
+
+    def write(self, collection_path: str, docs: list[tuple[str, dict]], timeout_s: float) -> None:
+        """docs를 한 번에 쓴다. 전부 저장되거나 전부 저장되지 않는다. 같은 ID는 덮어쓴다."""
+        collection = self.client.collection(collection_path)
+        batch = self.client.batch()
+        for doc_id, document in docs:
+            batch.set(collection.document(doc_id), document)
+        # 라이브러리의 자동 재시도(최대 60초)는 끈다. 재시도는 FirebaseUploader가 한다.
+        batch.commit(retry=None, timeout=timeout_s)
+
+    def close(self) -> None:
+        import firebase_admin
+
+        self.client = None
+        firebase_admin.delete_app(self._app)
 
 
 # --- 오류 설명: (화면·로그용 한국어 한 줄, 로그용 상세) ---

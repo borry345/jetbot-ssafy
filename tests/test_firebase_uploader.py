@@ -1,22 +1,28 @@
 """FirebaseUploader: 대기열, 재시도, 상태, 종료 (명세서 6.2, FR-30 ~ FR-33 / F-3 ~ F-10). 네트워크를 쓰지 않는다."""
 import gc
+import json
 import logging
+import socket
 import subprocess
 import sys
 import textwrap
 import threading
 import time
 import weakref
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 
-from agv_gui.config import FirebaseSettings
+from agv_gui import bootstrap
+from agv_gui.config import FirebaseSettings, Settings
 from agv_gui.domain.records import SensingRecord
-from agv_gui.domain.states import LinkState
+from agv_gui.domain.states import LinkState, SessionState
 from agv_gui.services import firebase_uploader
-from agv_gui.services.firebase_uploader import FirebaseUploader
+from agv_gui.services.firebase_uploader import FirebaseUploader, FirestoreWriter
 
 WAIT = 10000
 CONNECTING, CONNECTED = LinkState.CONNECTING, LinkState.CONNECTED
@@ -528,3 +534,125 @@ def test_program_exits_cleanly_while_a_write_is_stalled(tmp_path):
     assert done.returncode == 0, done.stderr.decode(errors="replace")
     assert done.stdout.split() == [b"writing", b"took", b"True"]
     assert b"Destroyed while thread" not in done.stderr
+
+
+# --- 진짜 기록기: 가짜 키와, 접속은 받지만 대답하지 않는 로컬 서버 (외부 접속 없음) ---
+@pytest.fixture
+def fake_key(tmp_path):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode()
+    path = tmp_path / "fake-key.json"
+    path.write_text(json.dumps({
+        "type": "service_account", "project_id": "fake-project", "private_key": pem, "private_key_id": "0",
+        "client_email": "bot@fake-project.iam.gserviceaccount.com", "token_uri": "http://127.0.0.1:9/token",
+    }), encoding="utf-8")
+    return str(path)
+
+
+@pytest.fixture
+def silent_server(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", f"127.0.0.1:{server.getsockname()[1]}")
+        yield server
+
+
+def test_real_writer_gives_up_at_the_time_limit(fake_key, silent_server):
+    writer = FirestoreWriter(fake_key)
+    began = time.monotonic()
+    with pytest.raises(Exception) as error:
+        writer.write("agvs/test/sensing", [("a" * 20, {"seq": 1})], 0.5)
+    assert time.monotonic() - began < 3
+    assert type(error.value).__name__ in ("DeadlineExceeded", "ServiceUnavailable")
+    writer.close()
+
+
+def test_real_writers_use_their_own_app_and_remove_it(fake_key, silent_server):  # F-9
+    import firebase_admin
+
+    before = set(firebase_admin._apps)
+    writers = [FirestoreWriter(fake_key), FirestoreWriter(fake_key)]
+    assert len(set(firebase_admin._apps) - before) == 2
+    for writer in writers:
+        writer.close()
+    assert set(firebase_admin._apps) == before
+
+
+def test_real_writer_names_the_identities_to_hide(fake_key, silent_server):
+    writer = FirestoreWriter(fake_key)
+    assert set(writer.identities) == {"bot@fake-project.iam.gserviceaccount.com", "fake-project"}
+    writer.close()
+
+
+# --- 프로그램 전체: 클라우드가 어떤 상태든 세션과 화면은 정상이다 (FR-31, FR-33) ---
+def build_app(qtbot, key_path, monkeypatch=None, factory=None):
+    if factory is not None:
+        monkeypatch.setattr(firebase_uploader, "FirestoreWriter", factory)
+    base = Settings()
+    ctx = bootstrap.build(replace(
+        base,
+        app=replace(base.app, uploader="firebase"),
+        firebase=replace(base.firebase, credential_path=str(key_path)),
+        mock=replace(base.mock, sensing_interval_ms=10),
+    ))
+    qtbot.addWidget(ctx.window)
+    return ctx
+
+
+def run_session(qtbot, ctx):
+    """시작해서 센싱이 5건 이상 표시될 때까지 돌린다."""
+    ctx.controller.start()
+    qtbot.waitUntil(lambda: ctx.window.ui.tblSensing.model().rowCount() >= 5, timeout=WAIT)
+    assert ctx.controller.state is SessionState.RUNNING
+
+
+@pytest.mark.parametrize("content", [None, "not json", "[]", "{}", '{"type": "service_account"}'])
+def test_app_works_without_a_usable_key(qtbot, tmp_path, content):
+    path = tmp_path / "key.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    ctx = build_app(qtbot, path)
+    failures = []
+    ctx.uploader.upload_failed.connect(failures.append)
+    run_session(qtbot, ctx)
+    qtbot.waitUntil(lambda: ctx.window.ui.lblCloudState.text().endswith("오류"), timeout=WAIT)
+    assert len(failures) == 1 and str(path) in failures[0]
+    ctx.controller.stop()
+    qtbot.waitUntil(lambda: ctx.controller.state is SessionState.IDLE, timeout=WAIT)
+    assert ctx.shutdown() is True
+
+
+def test_gui_keeps_running_while_writes_are_stalled(qtbot, monkeypatch, cloud):
+    cloud.gate.clear()
+    ctx = build_app(qtbot, "unused", monkeypatch, cloud.factory)
+    run_session(qtbot, ctx)
+    qtbot.waitUntil(lambda: bool(cloud.calls), timeout=WAIT)
+    began = time.monotonic()
+    for seq in range(1000, 1100):
+        ctx.controller.upload_requested.emit(record(seq))
+    assert time.monotonic() - began < 0.5
+    shown = ctx.window.ui.tblSensing.model().index(0, 0).data()
+    qtbot.waitUntil(lambda: ctx.window.ui.tblSensing.model().index(0, 0).data() != shown, timeout=WAIT)
+    ctx.controller.on_command_pressed("forward")
+    ctx.controller.on_command_released("forward")
+    qtbot.waitUntil(lambda: len(ctx.link.sent) == 2, timeout=WAIT)
+    assert len(cloud.calls) == 1  # 여전히 멈춰 있다
+    began = time.monotonic()
+    assert ctx.shutdown() is True
+    assert time.monotonic() - began < bootstrap.SERVICE_CLOSE_TIMEOUT_MS / 1000
+
+
+def test_session_stops_promptly_after_failed_writes(qtbot, monkeypatch, cloud):
+    """쓰기 실패로 이미 DISCONNECTED여도 STOPPING 제한 시간(3초)까지 가지 않고 IDLE이 된다."""
+    cloud.error = RuntimeError("boom")
+    ctx = build_app(qtbot, "unused", monkeypatch, cloud.factory)
+    states = []
+    ctx.uploader.state_changed.connect(states.append)
+    run_session(qtbot, ctx)
+    qtbot.waitUntil(lambda: DISCONNECTED in states, timeout=WAIT)
+    began = time.monotonic()
+    ctx.controller.stop()
+    qtbot.waitUntil(lambda: ctx.controller.state is SessionState.IDLE, timeout=WAIT)
+    assert time.monotonic() - began < 2
+    assert ctx.shutdown() is True

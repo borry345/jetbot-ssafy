@@ -81,3 +81,13 @@ def test_link_and_uploader_do_not_reference_each_other():  # 명세서 3.2
         found += [f"{path.name}: {name}" for name in sorted(imported_modules(path, "agv_gui.services"))
                   if name.startswith("agv_gui.services") and other in name]
     assert found == []
+
+
+def test_firebase_is_imported_only_by_the_firebase_uploader():
+    found = {
+        path.name
+        for path in SRC.rglob("*.py")
+        for name in imported_modules(path, package_of(path))
+        if name.split(".")[0] in ("firebase_admin", "google", "grpc")
+    }
+    assert found == {"firebase_uploader.py"}

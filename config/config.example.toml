@@ -13,6 +13,9 @@ port = 1883
 command_topic = "agv/{agv_id}/command"
 sensing_topic = "agv/{agv_id}/sensing"
 hold_repeat_ms = 200       # 누름 유지 중 재송신 주기, 0이면 끔
+command_qos = 1            # 조종 명령 QoS (0~2)
+sensing_qos = 0            # 센싱 수신 QoS (0~2)
+keepalive_s = 5            # 연결 확인 주기(초). 짧을수록 끊김을 빨리 알아챈다
 
 [firebase]
 credential_path = "secrets/service-account.json"

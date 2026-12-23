@@ -23,6 +23,9 @@ class MqttSettings:
     command_topic: str = "agv/{agv_id}/command"
     sensing_topic: str = "agv/{agv_id}/sensing"
     hold_repeat_ms: int = 200
+    command_qos: int = 1
+    sensing_qos: int = 0
+    keepalive_s: int = 5
 
 
 @dataclass(frozen=True)
@@ -52,10 +55,14 @@ _MINIMUMS = {
     ("app", "table_rows"): 1,
     ("mqtt", "port"): 1,
     ("mqtt", "hold_repeat_ms"): 0,
+    ("mqtt", "command_qos"): 0,
+    ("mqtt", "sensing_qos"): 0,
+    ("mqtt", "keepalive_s"): 1,
     ("firebase", "queue_limit"): 1,
     ("mock", "sensing_interval_ms"): 1,
     ("mock", "send_delay_ms"): 0,
 }
+_MAXIMUMS = {("mqtt", "command_qos"): 2, ("mqtt", "sensing_qos"): 2}
 
 
 def _build_section(name: str, cls, values: dict):
@@ -76,6 +83,9 @@ def _build_section(name: str, cls, values: dict):
         minimum = _MINIMUMS.get((name, key))
         if minimum is not None and value < minimum:
             raise ConfigError(f"{where}: {minimum} 이상이어야 합니다 ({value!r})")
+        maximum = _MAXIMUMS.get((name, key))
+        if maximum is not None and value > maximum:
+            raise ConfigError(f"{where}: {maximum} 이하여야 합니다 ({value!r})")
     return cls(**values)
 
 

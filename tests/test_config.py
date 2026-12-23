@@ -17,6 +17,7 @@ def test_missing_file_gives_defaults(tmp_path):
     s = load_settings(tmp_path / "none.toml")
     assert (s.app.agv_id, s.app.link, s.app.uploader, s.app.table_rows) == ("agv01", "mock", "mock", 15)
     assert s.mqtt.hold_repeat_ms == 200
+    assert (s.mqtt.command_qos, s.mqtt.sensing_qos, s.mqtt.keepalive_s) == (1, 0, 5)
     assert (s.mock.sensing_interval_ms, s.mock.send_delay_ms, s.mock.fail_sends) == (1000, 0, False)
 
 
@@ -49,6 +50,11 @@ def test_settings_is_frozen():
         ("[app]\ntable_rows = 0", "table_rows"),
         ('[app]\ntable_rows = "many"', "table_rows"),
         ("[mqtt]\nhold_repeat_ms = -1", "hold_repeat_ms"),
+        ("[mqtt]\ncommand_qos = 3", "command_qos"),
+        ("[mqtt]\ncommand_qos = -1", "command_qos"),
+        ("[mqtt]\nsensing_qos = 3", "sensing_qos"),
+        ("[mqtt]\nsensing_qos = -1", "sensing_qos"),
+        ("[mqtt]\nkeepalive_s = 0", "keepalive_s"),
         ("[mock]\nsensing_interval_ms = 0", "sensing_interval_ms"),
         ("[mock]\nsend_delay_ms = -5", "send_delay_ms"),
         ('[mock]\nfail_sends = "yes"', "fail_sends"),
@@ -61,3 +67,10 @@ def test_invalid_config_names_the_item(tmp_path, body, needle):
     with pytest.raises(ConfigError) as error:
         load_settings(write(tmp_path, body))
     assert needle in str(error.value)
+
+
+def test_qos_and_keepalive_are_read_and_range_is_explained(tmp_path):
+    s = load_settings(write(tmp_path, "[mqtt]\ncommand_qos = 2\nsensing_qos = 1\nkeepalive_s = 1"))
+    assert (s.mqtt.command_qos, s.mqtt.sensing_qos, s.mqtt.keepalive_s) == (2, 1, 1)
+    with pytest.raises(ConfigError, match=r"\[mqtt\] command_qos: 2 이하"):
+        load_settings(write(tmp_path, "[mqtt]\ncommand_qos = 3"))

@@ -185,6 +185,12 @@ class Proxy:
                     chunk = source.recv(65536)
                     if not chunk:
                         return
+                    if source is near and near.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR):
+                        # 링크가 RST로 끊었다. 실제 네트워크라면 이 데이터는 링크의 송신 버퍼에서
+                        # 버려졌을 것이다. Windows는 recv가 오류를 내지만 Linux는 이미 받아 둔
+                        # 데이터를 먼저 내주므로, 여기서 버려 같은 상황을 만든다.
+                        # 링크가 정상 종료(FIN)로 닫았다면 오류가 없으므로 그대로 전달된다.
+                        return
                     (far if source is near else near).sendall(chunk)
         except OSError:
             pass  # 어느 한쪽이 끊겼다. 양쪽을 모두 닫는다.

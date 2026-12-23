@@ -1,6 +1,7 @@
 """진입점: python -m agv_gui.main [--config 경로]"""
 import argparse
 import logging
+import os
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -41,7 +42,13 @@ def main(argv: list[str] | None = None) -> int:
 
     app.aboutToQuit.connect(ctx.shutdown)
     ctx.window.show()
-    return app.exec()
+    code = app.exec()
+    if not ctx.shutdown():
+        # 멈춘 서비스 스레드가 남아 있다. 이대로 인터프리터를 정리하면 실행 중인 QThread가 파괴되면서
+        # 프로세스가 비정상 종료(abort)하므로, 로그를 마저 쓰고 바로 끝낸다.
+        logging.shutdown()
+        os._exit(code)
+    return code
 
 
 if __name__ == "__main__":

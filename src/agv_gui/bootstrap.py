@@ -1,6 +1,6 @@
 """객체 생성, 스레드 배치, Signal 배선, 종료 정리 (명세서 3.3 bootstrap, 5장)."""
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, Slot
 
@@ -15,7 +15,7 @@ from agv_gui.ui.main_window import MainWindow
 from agv_gui.ui.record_table_model import command_table_model, sensing_table_model
 
 log = logging.getLogger(__name__)
-THREAD_WAIT_MS = 3000
+SERVICE_CLOSE_TIMEOUT_MS = 2000  # 종료할 때 서비스 하나를 기다리는 최대 시간
 
 
 class _EventLog(QObject):
@@ -39,6 +39,18 @@ class _EventLog(QObject):
         log.warning("업로드 실패: %s", reason)
 
 
+class _ThreadQuitter(QObject):
+    """자기가 사는 스레드의 이벤트 루프를 끝낸다.
+
+    QThread.quit()을 밖에서 바로 부르면 대기열에 있던 close()가 실행되지 않은 채 끝날 수 있다.
+    close() 다음 순서로 같은 대기열에 넣어 반드시 close()가 먼저 실행되게 한다.
+    """
+
+    @Slot()
+    def quit(self) -> None:
+        QThread.currentThread().quit()
+
+
 @dataclass
 class AppContext:
     window: MainWindow
@@ -49,11 +61,16 @@ class AppContext:
     uploader_thread: QThread
     event_log: QObject
     _closed: bool = False
+    _all_finished: bool = True
+    _quitters: list[QObject] = field(default_factory=list)  # 처리될 때까지 살아 있어야 한다
 
-    def shutdown(self) -> None:
-        """세션을 멈추고 서비스 스레드를 정상 종료한다. 여러 번 불러도 된다."""
+    def shutdown(self) -> bool:
+        """세션을 멈추고 서비스 스레드를 정상 종료한다. 여러 번 불러도 된다.
+
+        제한 시간 안에 끝나지 않은 스레드가 있으면 False를 돌려준다.
+        """
         if self._closed:
-            return
+            return self._all_finished
         self._closed = True
         try:
             # 주행 중이었다면 여기서 정지 명령이 링크의 대기열에 먼저 들어간다.
@@ -61,11 +78,18 @@ class AppContext:
         finally:
             # 위에서 오류가 나더라도 스레드는 반드시 끝낸다.
             for service, thread in ((self.link, self.link_thread), (self.uploader, self.uploader_thread)):
-                # 앞서 요청한 일이 처리된 뒤에 close가 실행되고, 끝날 때까지 기다린다.
-                QMetaObject.invokeMethod(service, "close", Qt.BlockingQueuedConnection)
-                thread.quit()
-                if not thread.wait(THREAD_WAIT_MS):
-                    log.error("스레드가 %d ms 안에 끝나지 않았습니다: %s", THREAD_WAIT_MS, thread.objectName())
+                # 앞서 요청한 일 → close → 스레드 종료 순서로 처리된다.
+                QMetaObject.invokeMethod(service, "close", Qt.QueuedConnection)
+                quitter = _ThreadQuitter()
+                quitter.moveToThread(thread)
+                self._quitters.append(quitter)
+                QMetaObject.invokeMethod(quitter, "quit", Qt.QueuedConnection)
+                if not thread.wait(SERVICE_CLOSE_TIMEOUT_MS):
+                    self._all_finished = False
+                    log.error(
+                        "서비스가 %d ms 안에 정리되지 않았습니다: %s", SERVICE_CLOSE_TIMEOUT_MS, thread.objectName()
+                    )
+        return self._all_finished
 
 
 def _make_link(settings: Settings) -> AgvLink:

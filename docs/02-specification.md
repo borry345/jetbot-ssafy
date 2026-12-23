@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.2 |
+| 문서 버전 | v1.3 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 |
 | 관련 문서 | [01-project-plan.md](01-project-plan.md) (기획서) |
@@ -179,7 +179,7 @@
   | Signal | `state_changed(state)` | 연결 상태 |
   | Signal | `upload_failed(reason: str)` | 실패 알림 (로그·상태 표시용) |
   - `MockUploader`: 로그만 남김.
-  - `FirebaseUploader`: `firebase-admin` 사용, 실패 시 내부 대기열 + 재시도.
+  - `FirebaseUploader`: `firebase-admin` 사용, 실패 시 내부 대기열 + 재시도. 문서 변환과 대기열은 `upload_queue.py`(Qt·firebase 무관)에 둔다. 동작 규칙은 6.2.1.
 
 ---
 
@@ -333,12 +333,31 @@ AGV 쪽 시간 초과 정지가 없으면 재송신은 무해한 중복일 뿐�
 
 ### 6.2 Firebase (Cloud Firestore)
 - 인증: 서비스 계정 키 파일 (경로는 설정 파일, 파일은 `secrets/`에 두고 저장소 제외).
-- 저장 위치: `agvs/{agv_id}/sensing/{자동 ID}`
+- 저장 위치: `agvs/{agv_id}/sensing/{문서 ID}`. 문서 ID는 기록을 대기열에 넣을 때 한 번 만드는 무작위 20자다. 재시도는 같은 ID로 덮어쓰므로, 저장은 됐는데 응답을 받지 못한 경우에도 중복 문서가 생기지 않는다.
 - 문서 형식:
   ```json
   { "seq": 57, "received_at": "<RBP5 수신 시각>", "device_ts": "<장치 시각 또는 null>", "data": { ... } }
   ```
 - `seq`는 프로그램을 다시 실행하면 1부터 다시 시작하므로 고유 키로 쓰지 않는다. 정렬 기준은 `received_at`이다.
+- `received_at`은 Firestore 타임스탬프다 (시간대가 없는 시각은 RBP5의 로컬 시간대로 본다). `device_ts`는 장치가 보낸 문자열 그대로다.
+
+#### 6.2.1 전송 규칙 (`FirebaseUploader`)
+키 읽기와 Firestore 호출은 `open()`마다 만드는 보조 스레드가 하고, 결과는 Signal로만 업로더 스레드에 돌아온다. 그래서 호출이 멈춰 있어도 업로더 스레드의 이벤트 루프는 막히지 않는다.
+
+| 상황 | 동작 |
+|---|---|
+| `open()` | `CONNECTING` → 키를 읽어 클라이언트를 만들면 `CONNECTED`. 이때 네트워크는 확인하지 않는다 |
+| 키 파일이 없거나 읽을 수 없음 | `ERROR` + `upload_failed`. 기록은 대기열에 쌓기만 한다 (상한 적용). 키를 놓고 세션을 다시 시작하면 보낸다 |
+| `upload(record)` | 대기열에 넣고 바로 돌아온다 |
+| 쓰기 | 대기열 앞에서 최대 100건을 묶어 한 번에 쓴다. 제한 시간 5초, 라이브러리의 자동 재시도는 끈다 |
+| 쓰기 실패 | `DISCONNECTED` + `upload_failed`. 묶음을 대기열 앞에 그대로 두고 1초 뒤 재시도, 실패할 때마다 2배, 최대 30초. 수신 순서를 지킨다 |
+| 다시 성공 | `CONNECTED`, 재시도 간격은 1초로 되돌린다 |
+| 대기열 상한(`queue_limit`) 초과 | 오래된 것부터 버린다. 버린 건수를 묶어서 5초에 한 번 이하로 경고 로그와 `upload_failed`로 알린다 |
+| `close()` | 진행 중인 쓰기를 최대 700 ms 기다린 뒤 `DISCONNECTED`. 끝나지 않은 쓰기는 버려두고, 늦게 온 결과는 무시한다 |
+| `close()` 때 저장을 확인하지 못한 기록 | 메모리에 두고 건수를 경고 로그에 남긴다. 같은 실행 안에서 다시 시작하면 이어서 보내고, 프로그램을 끝내면 사라진다 |
+
+- 같은 상태를 연달아 방출하지 않는다. 단, `close()`는 이미 `DISCONNECTED`여도 방출한다 (세션 정지가 이 신호를 기다린다, 4장).
+- `upload_failed`의 사유는 한국어 한 줄이다. 쓰기 예외의 원문은 프로젝트 ID·이메일·URL을 가려 로그에만 남기고, 키를 읽다 난 예외는 종류만 남긴다.
 
 ### 6.3 설정 파일 (`config/config.toml`)
 ```toml
@@ -368,7 +387,7 @@ send_delay_ms = 0            # 송신 지연 주입 (T-06은 3000)
 fail_sends = false           # true면 모든 송신 실패
 ```
 
-`config/config.toml`이 없으면 위 값이 기본값으로 쓰인다. 값이 틀리면 어느 절의 어느 항목이 틀렸는지 알리고 실행하지 않는다. `uploader = "firebase"`는 P4에서 구현하며 그 전에는 설정 오류로 처리한다.
+`config/config.toml`이 없으면 위 값이 기본값으로 쓰인다. 값이 틀리면 어느 절의 어느 항목이 틀렸는지 알리고 실행하지 않는다. `port`는 1~65535, `agv_id`는 빈 문자열이 아니고 `/`와 공백이 없어야 한다 (토픽과 문서 경로에 들어간다). 키 파일이 없는 것은 설정 오류가 아니다 (6.2.1).
 
 ---
 
@@ -471,7 +490,8 @@ rbp5-mqtt/
 │   │   ├─ mqtt_codec.py       MQTT 페이로드 변환
 │   │   ├─ cloud_uploader.py   CloudUploader 인터페이스
 │   │   ├─ mock_uploader.py
-│   │   └─ firebase_uploader.py (P4)
+│   │   ├─ upload_queue.py     업로드 대기열, 문서 변환
+│   │   └─ firebase_uploader.py  Firestore 업로더 (6.2.1)
 │   └─ ui/
 │       ├─ main_window.ui      Qt Creator 산출물
 │       ├─ ui_main_window.py   pyside6-uic 변환 결과 (직접 수정 금지)
@@ -520,6 +540,7 @@ rbp5-mqtt/
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v0.1 | 2026-12-23 | 초안 작성 |
+| v1.3 | 2026-12-23 | P4 Firebase 반영: 6.2.1 추가(대기열, 묶음 쓰기, 재시도, 상태, 종료), 문서 ID를 대기열에 넣을 때 정함, 6.3에 `port`·`agv_id` 검사 추가, 구조 갱신 |
 | v1.2 | 2026-12-23 | P3 MQTT 반영: 6.1.5 추가(재접속, 응답 제한 시간, 종료), 링크가 내는 `stop`은 `seq = 0`, `resend`에 `seq` 추가, 끊기면 누름 폐기, STOPPING·종료 제한 시간, `[mqtt]` QoS·keepalive 설정, 구조 갱신 |
 | v1.1 | 2026-12-23 | 코드 리뷰 반영: FR-17에 `release_id`가 다른 hold 명령 겹침 규칙 추가, 명령 등록 검증 추가. P1~P2 구현 반영: 7.1 그림을 좌우 배치로 교체, `[mock]` 설정 추가, 서비스 인터페이스의 `@Slot` 구현 규칙 추가, 프로젝트 구조 갱신 |
 | v1.0 | 2026-12-23 | 주행 버튼을 누름 유지형으로 변경 (FR-12, FR-15~19), 항목 번호 추가 (FR-26~28), 안전 정지 규약 추가 (6.1.3), 테이블 열 구성·기술 선택 확정 |

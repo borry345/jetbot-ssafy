@@ -167,6 +167,7 @@
   | Slot | `resend(seq: int, payload: dict)` | 누름 유지 중 재송신. `seq`는 원래 명령의 번호 (결과 회신 없음, 실패 시 버림) |
   | Signal | `state_changed(state)` | `DISCONNECTED` / `CONNECTING` / `CONNECTED` / `ERROR` |
   | Signal | `sensing_received(device_id: str, data: dict, device_ts)` | 센싱 수신 (번호와 수신 시각은 `SessionController`가 붙인다) |
+  | Signal | `frame_received(jpeg: bytes)` | 카메라 영상 한 장. 기록·업로드하지 않고 화면으로 바로 간다 |
   | Signal | `command_result(seq: int, ok: bool, error: str)` | 송신 결과 |
   - **구현 규칙**: 인터페이스(부모 클래스)의 메서드에는 `@Slot`을 붙이지 않고 **구현체에서만** `@Slot`을 붙인다. PySide6에서는 `@Slot`이 붙은 부모 메서드를 자식이 `@Slot`으로 재정의하면 큐 연결이 무시되어 호출한 쪽(GUI) 스레드에서 실행된다. `CloudUploader`도 같다. `tests/test_mock_services.py`가 검사한다.
   - `MockAgvLink`: 타이머로 가짜 센싱 데이터를 생성, 송신은 항상 성공 처리 (옵션으로 실패·지연 주입).
@@ -280,6 +281,7 @@ MQTT 규약은 RBP5 기준안이다. AGV 쪽과 다르면 설정 파일과 `Mqtt
 |---|---|---|---|
 | 조종 명령 | RBP5 → AGV | `agv/{agv_id}/command` | 1 |
 | 센싱 데이터 | AGV → RBP5 | `agv/{agv_id}/sensing` | 0 |
+| 카메라 영상 (JPEG, `agv-camera-handoff.md`) | AGV → RBP5 | `agv/{agv_id}/camera` | 0 |
 
 #### 6.1.1 명령 페이로드 (JSON)
 ```json
@@ -374,6 +376,7 @@ host = "127.0.0.1"
 port = 1883
 command_topic = "agv/{agv_id}/command"
 sensing_topic = "agv/{agv_id}/sensing"
+camera_topic = "agv/{agv_id}/camera"
 hold_repeat_ms = 200       # 누름 유지 중 재송신 주기, 0이면 끔
 command_qos = 1            # 조종 명령 QoS (0~2)
 sensing_qos = 0            # 센싱 수신 QoS (0~2)

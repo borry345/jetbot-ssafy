@@ -103,6 +103,9 @@ QGroupBox::title {
     padding: 0 2px;
 }
 
+/* 영상 */
+QLabel#cameraView { background: #16242F; color: #C9D3DA; border-radius: 4px; }
+
 /* 테이블 */
 QLabel#lblCommandTitle, QLabel#lblSensingTitle { font-size: 14px; font-weight: 600; }
 QTableView {

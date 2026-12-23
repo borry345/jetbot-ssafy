@@ -58,8 +58,9 @@ class MqttAgvLink(AgvLink):
     _connect_answered = Signal(int, str)      # 거부 사유 ("" 이면 접속 성공)
     _connection_ended = Signal(int, str)      # 사유
     _publish_answered = Signal(int, int)      # mid
-    _subscribe_refused = Signal(int, str)     # 사유
-    _message_arrived = Signal(int, object)    # 페이로드 bytes
+    _subscribe_refused = Signal(int, int, str)  # mid, 사유
+    _message_arrived = Signal(int, object)    # 센싱 페이로드 bytes
+    _frame_arrived = Signal(int, object)      # 영상 페이로드 bytes
 
     def __init__(self, agv_id: str, settings: MqttSettings) -> None:
         super().__init__()
@@ -67,6 +68,8 @@ class MqttAgvLink(AgvLink):
         self._settings = settings
         self._command_topic = topic_for(settings.command_topic, agv_id)
         self._sensing_topic = topic_for(settings.sensing_topic, agv_id)
+        self._camera_topic = topic_for(settings.camera_topic, agv_id)
+        self._camera_mid: int | None = None      # 영상 구독 요청의 번호
         self._client_id = ""
         self._client: mqtt.Client | None = None
         self._attempt = 0
@@ -85,6 +88,7 @@ class MqttAgvLink(AgvLink):
         self._publish_answered.connect(self._on_publish_answered, Qt.QueuedConnection)
         self._subscribe_refused.connect(self._on_subscribe_refused, Qt.QueuedConnection)
         self._message_arrived.connect(self._on_message_arrived, Qt.QueuedConnection)
+        self._frame_arrived.connect(self._on_frame_arrived, Qt.QueuedConnection)
 
     # --- AgvLink ---
     @Slot()
@@ -157,10 +161,12 @@ class MqttAgvLink(AgvLink):
         client.on_connect_fail = lambda _c, _u: self._connection_ended.emit(attempt, "브로커에 접속할 수 없음")
         client.on_disconnect = lambda _c, _u, _flags, reason, _p: self._connection_ended.emit(attempt, str(reason))
         client.on_publish = lambda _c, _u, mid, _reason, _p: self._publish_answered.emit(attempt, mid)
-        client.on_subscribe = lambda _c, _u, _mid, reasons, _p: [
-            self._subscribe_refused.emit(attempt, str(reason)) for reason in reasons if reason.is_failure
+        client.on_subscribe = lambda _c, _u, mid, reasons, _p: [
+            self._subscribe_refused.emit(attempt, mid, str(reason)) for reason in reasons if reason.is_failure
         ]
-        client.on_message = lambda _c, _u, message: self._message_arrived.emit(attempt, message.payload)
+        client.on_message = lambda _c, _u, message: (
+            self._frame_arrived if message.topic == self._camera_topic else self._message_arrived
+        ).emit(attempt, message.payload)
         self._client = client
         client.connect_async(settings.host, settings.port, settings.keepalive_s)
         client.loop_start()
@@ -179,6 +185,7 @@ class MqttAgvLink(AgvLink):
             log.info("재접속: stop(seq=%d)을 보냅니다", OWN_SEQ)
             self._publish(OWN_SEQ, STOP)
         self._client.subscribe(self._sensing_topic, qos=self._settings.sensing_qos)
+        _, self._camera_mid = self._client.subscribe(self._camera_topic, qos=0)
         self.state_changed.emit(LinkState.CONNECTED)
 
     @Slot(int, str)
@@ -287,10 +294,17 @@ class MqttAgvLink(AgvLink):
             return
         self.sensing_received.emit(self._agv_id, data, device_ts)
 
-    @Slot(int, str)
-    def _on_subscribe_refused(self, attempt: int, reason: str) -> None:
+    @Slot(int, object)
+    def _on_frame_arrived(self, attempt: int, jpeg: bytes) -> None:
         if self._is_current(attempt):
-            log.error("센싱 구독을 브로커가 거부했습니다 (%s): %s", self._sensing_topic, reason)
+            self.frame_received.emit(jpeg)
+
+    @Slot(int, int, str)
+    def _on_subscribe_refused(self, attempt: int, mid: int, reason: str) -> None:
+        if not self._is_current(attempt):
+            return
+        name, topic = ("영상", self._camera_topic) if mid == self._camera_mid else ("센싱", self._sensing_topic)
+        log.error("%s 구독을 브로커가 거부했습니다 (%s): %s", name, topic, reason)
 
 
 # --- paho 클라이언트 정리 ---

@@ -513,7 +513,7 @@ def test_paho_callbacks_only_emit_signals(broker, make_rig):  # 검토 초점 5,
     """paho 스레드에서 콜백이 불려도, 링크의 이벤트 루프가 돌기 전에는 아무것도 바뀌지 않는다."""
     rig = make_rig(broker.port).open()
     link, client = rig.link, rig.link._client
-    message = type("Message", (), {"payload": b'{"data": {}}'})()
+    message = type("Message", (), {"topic": SENSING, "payload": b'{"data": {}}'})()
     before = dict(vars(link))
 
     def call_from_another_thread():

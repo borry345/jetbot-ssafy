@@ -12,6 +12,7 @@ host = "127.0.0.1"
 port = 1883
 command_topic = "agv/{agv_id}/command"
 sensing_topic = "agv/{agv_id}/sensing"
+camera_topic = "agv/{agv_id}/camera"
 hold_repeat_ms = 200       # 누름 유지 중 재송신 주기, 0이면 끔
 command_qos = 1            # 조종 명령 QoS (0~2)
 sensing_qos = 0            # 센싱 수신 QoS (0~2)

@@ -10,7 +10,14 @@ from typing import Callable
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
 from agv_gui.domain.agv_status import AgvStatus
-from agv_gui.domain.commands import STOP_ID, CommandRegistry, CommandSpec, answer_command, workflow_command
+from agv_gui.domain.commands import (
+    STOP_ID,
+    CommandRegistry,
+    CommandSpec,
+    answer_command,
+    stream_command,
+    workflow_command,
+)
 from agv_gui.domain.records import CommandRecord, CommandStatus, SensingRecord
 from agv_gui.domain.sequence import SequenceCounter
 from agv_gui.domain.states import LinkState, SessionState
@@ -22,6 +29,7 @@ class SessionController(QObject):
     session_state_changed = Signal(object)  # SessionState
     agv_status_changed = Signal(object)     # AgvStatus. 알 수 없으면 None
     lock_changed = Signal(bool)             # AGV가 작업 중이라 조종을 잠그는가
+    stream_changed = Signal(bool)           # 영상 송출이 켜져 있는가
     link_open_requested = Signal()
     link_close_requested = Signal()
     uploader_open_requested = Signal()
@@ -55,6 +63,8 @@ class SessionController(QObject):
         self._active: CommandSpec | None = None
         self._active_seq = 0
         self._locked = False
+        self._stream_on = False
+        self._link_connected = False
         self._cloud_state = LinkState.DISCONNECTED
         self._link_closed = True
         self._cloud_closed = True
@@ -86,6 +96,9 @@ class SessionController(QObject):
             return
         # 주행 중이면 연결을 닫기 전에 정지를 먼저 보낸다 (FR-16).
         self._release_active()
+        if self._stream_on and self._link_connected:
+            self._execute(stream_command(False))
+        self._set_stream(False)
         self._link_closed = False
         self._cloud_closed = self._cloud_state is LinkState.ERROR
         self._set_state(SessionState.STOPPING)
@@ -97,6 +110,9 @@ class SessionController(QObject):
 
     @Slot(object)
     def on_link_state(self, state) -> None:
+        self._link_connected = state is LinkState.CONNECTED
+        if not self._link_connected:
+            self._set_stream(False)
         if state is LinkState.CONNECTED and self._state is SessionState.STARTING:
             self._set_state(SessionState.RUNNING)
         elif state is not LinkState.CONNECTED and self._state is SessionState.RUNNING:
@@ -160,6 +176,13 @@ class SessionController(QObject):
         if self._state is SessionState.RUNNING:
             self._execute(answer_command(prompt_id, choice))
 
+    @Slot(bool)
+    def on_stream_requested(self, on: bool) -> None:
+        # 바퀴나 팔과 상관없으므로 잠금을 보지 않고, 누르고 있던 주행도 그대로 둔다.
+        if self._state is SessionState.RUNNING and self._link_connected:
+            self._execute(stream_command(on))
+            self._set_stream(on)
+
     @Slot(int, bool, str)
     def on_command_result(self, seq: int, ok: bool, error: str) -> None:
         status = CommandStatus.SENT if ok else CommandStatus.FAILED
@@ -178,6 +201,8 @@ class SessionController(QObject):
         self.upload_requested.emit(record)
         status = AgvStatus.from_data(data)
         self._set_locked(status.locked)
+        if status.stream is not None:  # 알려 주지 않는 AGV라면 마지막으로 보낸 값을 유지한다
+            self._set_stream(status.stream)
         self.agv_status_changed.emit(status)
 
     # --- 내부 ---
@@ -193,6 +218,11 @@ class SessionController(QObject):
             # 정지를 보내면 AGV가 방금 시작한 작업이 취소되므로 누름만 버린다.
             self._abandon_active()
         self.lock_changed.emit(locked)
+
+    def _set_stream(self, on: bool) -> None:
+        if on != self._stream_on:
+            self._stream_on = on
+            self.stream_changed.emit(on)
 
     def _finish_stopping(self) -> None:
         if self._link_closed and self._cloud_closed:

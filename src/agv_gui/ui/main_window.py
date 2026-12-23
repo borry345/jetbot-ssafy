@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QLabel, QMainWindo
 from agv_gui.domain.agv_status import AgvStatus
 from agv_gui.domain.commands import STOP_ID, CommandRegistry, go_id
 from agv_gui.domain.states import LinkState, SessionState
+from agv_gui.ui.camera_view import CameraView
 from agv_gui.ui.color_picker import ColorPicker
 from agv_gui.ui.command_panel import CommandPanel
 from agv_gui.ui.prompt_panel import PromptPanel
@@ -36,6 +37,7 @@ class MainWindow(QMainWindow):
     input_interrupted = Signal()
     workflow_requested = Signal(object)    # 단계 목록
     answer_requested = Signal(int, str)    # prompt_id, choice
+    stream_requested = Signal(bool)        # 켜기 / 끄기
 
     def __init__(self, registry: CommandRegistry, command_model, sensing_model, parent=None) -> None:
         super().__init__(parent)
@@ -61,6 +63,10 @@ class MainWindow(QMainWindow):
 
         self.ui.grpExtra.setVisible(any(spec.visible for spec in registry.by_group("extra")))
 
+        self._camera = CameraView(parent=self)
+        self.ui.cameraLayout.insertWidget(0, self._camera, 1)
+        self.ui.btnStream.clicked.connect(lambda: self.stream_requested.emit(not self._stream_on))
+
         self._registry = registry
         self._go_colors = ColorPicker(self.ui.goColorLayout, 6, self)
         self._go_colors.changed.connect(self._show_go_label)
@@ -82,8 +88,10 @@ class MainWindow(QMainWindow):
 
         self._session_state = SessionState.IDLE
         self._locked = False
+        self._link_connected = False
         self._mode: str | None = None
         self.set_agv_status(None)
+        self.set_stream(False)
         self.set_session_state(SessionState.IDLE)
         self.set_link_state(LinkState.DISCONNECTED)
         self.set_cloud_state(LinkState.DISCONNECTED)
@@ -127,6 +135,7 @@ class MainWindow(QMainWindow):
         self._go_colors.set_enabled(free)
         self.ui.btnGo.setEnabled(free)
         self._workflow.set_enabled(free)
+        self.ui.btnStream.setEnabled(running and self._link_connected)  # 작업 중에도 잠그지 않는다
         self._refresh_notice()
 
     def _refresh_notice(self) -> None:
@@ -138,6 +147,18 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def set_link_state(self, state) -> None:
         self._show_link_state(self.ui.lblLinkState, state)
+        self._link_connected = state is LinkState.CONNECTED
+        self._refresh_controls()
+
+    @Slot(bool)
+    def set_stream(self, on: bool) -> None:
+        self._stream_on = on
+        self.ui.btnStream.setText("영상 끄기" if on else "영상 켜기")
+        self._camera.set_on(on)
+
+    @Slot(bytes)
+    def show_frame(self, jpeg: bytes) -> None:
+        self._camera.show_frame(jpeg)
 
     @Slot(object)
     def set_cloud_state(self, state) -> None:

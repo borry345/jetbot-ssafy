@@ -22,6 +22,7 @@ class MqttSettings:
     port: int = 1883
     command_topic: str = "agv/{agv_id}/command"
     sensing_topic: str = "agv/{agv_id}/sensing"
+    camera_topic: str = "agv/{agv_id}/camera"
     hold_repeat_ms: int = 200
     command_qos: int = 1
     sensing_qos: int = 0

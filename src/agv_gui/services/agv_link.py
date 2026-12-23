@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Signal
 class AgvLink(QObject):
     state_changed = Signal(object)                # LinkState
     sensing_received = Signal(str, dict, object)  # device_id, data, device_ts(str | None)
+    frame_received = Signal(bytes)                # 카메라 영상 한 장 (JPEG)
     command_result = Signal(int, bool, str)       # seq, ok, error ("" 이면 없음)
 
     def open(self) -> None:

@@ -13,6 +13,7 @@ class AgvStatus:
     task: str | None = None
     carrying: bool | None = None
     result: str | None = None
+    stream: bool | None = None  # 영상을 보내는 중인가
     prompt: str = ""
     prompt_id: int = 0  # 0이면 확인창 없음
     prompt_choices: tuple[str, ...] = ()
@@ -32,6 +33,7 @@ class AgvStatus:
             task=typed("task", str),
             carrying=typed("carrying", bool),
             result=typed("result", str),
+            stream=typed("stream", bool),
             prompt=typed("prompt", str) or "",
             prompt_id=prompt_id if type(prompt_id) is int else 0,
             prompt_choices=tuple(choice.strip() for choice in choices if choice.strip()),

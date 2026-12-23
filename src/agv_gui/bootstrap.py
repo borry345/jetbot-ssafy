@@ -144,9 +144,11 @@ def build(settings: Settings, registry: CommandRegistry | None = None) -> AppCon
     window.input_interrupted.connect(controller.on_input_interrupted)
     window.workflow_requested.connect(controller.on_workflow_requested)
     window.answer_requested.connect(controller.on_answer_requested)
+    window.stream_requested.connect(controller.on_stream_requested)
     # 컨트롤러 → 화면
     controller.agv_status_changed.connect(window.set_agv_status)
     controller.lock_changed.connect(window.set_locked)
+    controller.stream_changed.connect(window.set_stream)
     controller.session_state_changed.connect(window.set_session_state)
 
     # 컨트롤러 ↔ AGV 링크 (스레드가 달라 큐 연결이 된다)
@@ -158,6 +160,7 @@ def build(settings: Settings, registry: CommandRegistry | None = None) -> AppCon
     link.sensing_received.connect(controller.on_sensing)
     link.command_result.connect(controller.on_command_result)
     link.state_changed.connect(window.set_link_state)
+    link.frame_received.connect(window.show_frame)  # 영상은 기록하지 않으므로 화면으로 바로 간다
 
     # 컨트롤러 ↔ 클라우드 업로더
     controller.uploader_open_requested.connect(uploader.open)

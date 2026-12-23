@@ -101,6 +101,11 @@ def answer_command(prompt_id: int, choice: str) -> CommandSpec:
     return CommandSpec("answer", f"확인 응답: {CHOICES.get(choice, choice)}", payload)
 
 
+def stream_command(on: bool) -> CommandSpec:
+    """영상 송출 켜기·끄기. 작업이 아니므로 AGV가 작업 중이어도 보낼 수 있다."""
+    return CommandSpec("stream", "영상 켜기" if on else "영상 끄기", {"cmd": "stream", "on": on})
+
+
 def default_registry() -> CommandRegistry:
     return CommandRegistry(
         [

@@ -128,7 +128,7 @@
 
 ## 9. RBP5 이전 검증 (커밋 `4a55764`, Raspberry Pi 5, Debian 13 trixie aarch64, Python 3.13.5, PySide6 6.12.1, Mosquitto 2.0.21)
 
-SSH로 접속해 `/home/pi/rbp5-mqtt`에 설치했다. 화면은 모니터 없이 가상 출력(1920×1080)이었다.
+SSH로 접속해 홈 폴더 아래 `rbp5-mqtt`에 설치했다. 화면은 모니터 없이 가상 출력(1920×1080)이었다.
 
 | 검증 | 결과 |
 |---|---|

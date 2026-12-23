@@ -90,4 +90,4 @@ AGV 화면(Jupyter)의 조작 버튼 대부분을 RBP5 GUI에서도 쓸 수 있�
 - `prompt_id`가 0이 아니면 확인창을 띄우고 `prompt_choices`의 버튼만 보여 준다. 응답에는 같은 `prompt_id`를 넣는다. 60초 안에 답하지 않으면 AGV가 작업을 취소한다.
 - `mode`가 `auto`면 새 작업 버튼과 방향 버튼을 잠근다. 정지 버튼은 잠그지 않는다.
 - `result`를 화면에 보여 준다.
-- 영상은 `agv/agv01/camera`로 받아 보여 줄 수 있다 (`C:\Users\SSAFY\Desktop\borry\rbp5-mqtt\docs\agv-camera-handoff.md`). 대략 확인용이므로 정렬·기준·팔 조작은 AGV를 눈으로 보면서 한다.
+- 영상은 `agv/agv01/camera`로 받아 보여 줄 수 있다 (`agv-camera-handoff.md`). 대략 확인용이므로 정렬·기준·팔 조작은 AGV를 눈으로 보면서 한다.

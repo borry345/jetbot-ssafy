@@ -56,7 +56,7 @@ RBP5 쪽 코드는 고치지 않는다. 규약을 바꿔야 할 이유가 생기
 | 항목 | 값 |
 |---|---|
 | 브로커 | Mosquitto 2.0.21, RBP5에서 실행 중 |
-| 주소 | RBP5의 IP. 2026-12-23 기준 Wi-Fi `192.168.40.33` (DHCP라 바뀔 수 있음), 호스트 이름 `raspberrypi` |
+| 주소 | RBP5의 IP. DHCP라 바뀔 수 있으므로 그때의 주소를 사용자에게 확인한다 |
 | 포트 | 1883 |
 | 인증 / TLS | 없음 (익명 접속 허용) |
 | 프로토콜 | MQTT 3.1.1 |
@@ -216,7 +216,7 @@ client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="agv-agv01", cl
 client.on_connect = lambda c, u, f, reason, p: c.subscribe("agv/agv01/command", qos=1)
 client.on_message = lambda c, u, m: inbox.put(m.payload)   # 콜백은 넣기만 한다
 client.reconnect_delay_set(1, 5)
-client.connect_async("192.168.40.33", 1883, keepalive=5)
+client.connect_async("<RBP5의 IP>", 1883, keepalive=5)  # 주소는 설정에서 읽는다
 client.loop_start()
 
 watchdog, next_sensing = DriveWatchdog(), time.monotonic()

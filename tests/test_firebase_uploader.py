@@ -1,7 +1,12 @@
 """FirebaseUploader: 대기열, 재시도, 상태, 종료 (명세서 6.2, FR-30 ~ FR-33 / F-3 ~ F-10). 네트워크를 쓰지 않는다."""
+import gc
 import logging
+import subprocess
+import sys
+import textwrap
 import threading
 import time
+import weakref
 from datetime import datetime
 
 import pytest
@@ -458,3 +463,68 @@ def test_slots_run_in_the_uploader_thread(qtbot, cloud):
         thread.quit()
         assert thread.wait(WAIT)
     assert {where for _, where in seen} == {thread}
+
+
+# --- 버려둔 보조 스레드 ---
+def test_abandoned_worker_does_not_destroy_the_uploader_in_its_own_thread(qtbot, cloud, monkeypatch):
+    """버려둔 보조 스레드가 업로더의 마지막 참조를 놓으면 QObject가 엉뚱한 스레드에서 파괴되어 프로세스가 죽는다."""
+    monkeypatch.setattr(firebase_uploader, "CLOSE_WAIT_MS", 1)
+    destroyed_in = []
+
+    class Tracked(FirebaseUploader):
+        def __del__(self):
+            destroyed_in.append(threading.current_thread())
+
+    cloud.gate.clear()
+    uploader = Tracked("agv01", FirebaseSettings(), cloud.factory)
+    uploader.open()
+    uploader.upload(record(1))
+    qtbot.waitUntil(lambda: bool(cloud.calls), timeout=WAIT)
+    worker = weakref.ref(uploader._worker)
+    uploader.close()
+    del uploader
+    gc.collect()
+    cloud.gate.set()
+    qtbot.waitUntil(lambda: worker() is None or not worker().is_alive(), timeout=WAIT)
+    assert all(thread is threading.main_thread() for thread in destroyed_in)
+
+
+def test_program_exits_cleanly_while_a_write_is_stalled(tmp_path):
+    """검토 초점 4: 쓰기가 멈춘 채 창을 닫아도 프로그램이 제때, 정상 종료 코드로 끝난다."""
+    script = tmp_path / "stalled.py"
+    script.write_text(textwrap.dedent('''
+        import sys
+        import time
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from agv_gui import bootstrap, main
+        from agv_gui.config import FirebaseSettings
+        from agv_gui.services.firebase_uploader import FirebaseUploader
+
+        class Stalled:
+            def write(self, *args):
+                print("writing", flush=True)
+                time.sleep(60)
+            def close(self): pass
+
+        real_build = bootstrap.build
+        def build(settings):
+            ctx = real_build(settings)
+            QTimer.singleShot(0, ctx.controller.start)
+            return ctx
+        main.build = build
+        bootstrap._make_uploader = lambda settings: FirebaseUploader("agv01", FirebaseSettings(), lambda path: Stalled())
+        app = QApplication([])
+        def leave():
+            global began
+            began = time.monotonic()
+            app.quit()
+        QTimer.singleShot(2000, leave)
+        code = main.main(["--config", "none.toml"])
+        print("took", time.monotonic() - began < 2, flush=True)
+        sys.exit(code)
+    '''), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script)], cwd=tmp_path, capture_output=True, timeout=30)
+    assert done.returncode == 0, done.stderr.decode(errors="replace")
+    assert done.stdout.split() == [b"writing", b"took", b"True"]
+    assert b"Destroyed while thread" not in done.stderr

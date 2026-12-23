@@ -82,6 +82,8 @@ class FirebaseUploader(CloudUploader):
             worker.join(CLOSE_WAIT_MS / 1000)
             if worker.is_alive():
                 log.warning("진행 중인 Firestore 작업이 제때 끝나지 않아 버려둡니다")
+                if self not in _abandoning:
+                    _abandoning.append(self)
             if self._dropped:
                 log.warning("대기열 상한을 넘어 버린 기록 %d건", self._dropped)
                 self._dropped = 0
@@ -150,6 +152,11 @@ class FirebaseUploader(CloudUploader):
         if state is not self._state:
             self._state = state
             self.state_changed.emit(state)
+
+
+# 보조 스레드를 버려둔 적이 있는 업로더. 그 스레드가 마지막 참조를 놓으면 QObject가 엉뚱한 스레드에서 파괴되어
+# 프로세스가 죽을 수 있으므로, 프로그램이 끝날 때까지 놓지 않는다 (업로더는 프로그램에 하나뿐이다).
+_abandoning: list[FirebaseUploader] = []
 
 
 class _Worker(threading.Thread):

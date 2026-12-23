@@ -1,0 +1,63 @@
+from pathlib import Path
+
+import pytest
+
+from agv_gui.config import ConfigError, Settings, load_settings
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "config" / "config.example.toml"
+
+
+def write(tmp_path, body):
+    path = tmp_path / "config.toml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def test_missing_file_gives_defaults(tmp_path):
+    s = load_settings(tmp_path / "none.toml")
+    assert (s.app.agv_id, s.app.link, s.app.uploader, s.app.table_rows) == ("agv01", "mock", "mock", 15)
+    assert s.mqtt.hold_repeat_ms == 200
+    assert (s.mock.sensing_interval_ms, s.mock.send_delay_ms, s.mock.fail_sends) == (1000, 0, False)
+
+
+def test_none_path_gives_defaults(tmp_path):
+    assert load_settings(None) == load_settings(tmp_path / "none.toml")
+
+
+def test_example_file_matches_defaults():
+    assert load_settings(EXAMPLE) == load_settings(None)
+
+
+def test_partial_file_overrides_only_given(tmp_path):
+    s = load_settings(write(tmp_path, '[app]\ntable_rows = 5\n[mock]\nsend_delay_ms = 3000\n'))
+    assert s.app.table_rows == 5 and s.mock.send_delay_ms == 3000
+    assert s.app.agv_id == "agv01" and s.mqtt.port == 1883 and s.firebase.queue_limit == 1000
+
+
+def test_settings_is_frozen():
+    s = load_settings(None)
+    assert isinstance(s, Settings)
+    with pytest.raises(Exception):
+        s.app.link = "mqtt"
+
+
+@pytest.mark.parametrize(
+    "body, needle",
+    [
+        ('[app]\nlink = "serial"', "link"),
+        ('[app]\nuploader = "s3"', "uploader"),
+        ("[app]\ntable_rows = 0", "table_rows"),
+        ('[app]\ntable_rows = "many"', "table_rows"),
+        ("[mqtt]\nhold_repeat_ms = -1", "hold_repeat_ms"),
+        ("[mock]\nsensing_interval_ms = 0", "sensing_interval_ms"),
+        ("[mock]\nsend_delay_ms = -5", "send_delay_ms"),
+        ('[mock]\nfail_sends = "yes"', "fail_sends"),
+        ("[app]\ncolour = 1", "colour"),
+        ("[oops]\nx = 1", "oops"),
+        ("[app\n", "TOML"),
+    ],
+)
+def test_invalid_config_names_the_item(tmp_path, body, needle):
+    with pytest.raises(ConfigError) as error:
+        load_settings(write(tmp_path, body))
+    assert needle in str(error.value)

@@ -99,3 +99,40 @@ def test_program_exits_cleanly_with_a_stuck_service(tmp_path):
     done = subprocess.run([sys.executable, str(script)], cwd=tmp_path, capture_output=True, timeout=30)
     assert done.returncode == 0, done.stderr.decode(errors="replace")
     assert b"Destroyed while thread" not in done.stderr
+
+
+def test_running_thread_survives_when_the_context_is_dropped(tmp_path):
+    """제한 시간을 넘긴 서비스의 QThread가 실행 중에 가비지 수집되면 Qt가 프로세스를 abort한다."""
+    script = tmp_path / "dropped.py"
+    script.write_text(textwrap.dedent('''
+        import gc
+        import threading
+        from PySide6.QtCore import Slot
+        from PySide6.QtWidgets import QApplication
+        from agv_gui import bootstrap
+        from agv_gui.config import Settings
+        from agv_gui.services.agv_link import AgvLink
+
+        release, closed = threading.Event(), threading.Event()
+
+        class Slow(AgvLink):
+            @Slot()
+            def close(self):
+                release.wait(20)
+                closed.set()
+
+        bootstrap._make_link = lambda settings: Slow()
+        bootstrap.SERVICE_CLOSE_TIMEOUT_MS = 100
+        app = QApplication([])
+        ctx = bootstrap.build(Settings())
+        assert ctx.shutdown() is False
+        del ctx
+        gc.collect()
+        release.set()
+        assert closed.wait(10)
+        [stuck] = bootstrap._unfinished
+        assert stuck.link_thread.wait(5000)
+        print("alive")
+    '''), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script)], cwd=tmp_path, capture_output=True, timeout=30)
+    assert (done.returncode, done.stdout.strip()) == (0, b"alive"), done.stderr.decode(errors="replace")

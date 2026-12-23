@@ -90,7 +90,14 @@ class AppContext:
                     log.error(
                         "서비스가 %d ms 안에 정리되지 않았습니다: %s", SERVICE_CLOSE_TIMEOUT_MS, thread.objectName()
                     )
+            if not self._all_finished:
+                _unfinished.append(self)
         return self._all_finished
+
+
+# 제한 시간 안에 끝나지 않은 스레드의 주인. 실행 중인 QThread 객체가 가비지 수집으로 파괴되면
+# Qt가 프로세스를 abort하므로 놓지 않고 붙들어 둔다.
+_unfinished: list[AppContext] = []
 
 
 def _make_link(settings: Settings) -> AgvLink:

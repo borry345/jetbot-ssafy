@@ -7,3 +7,5 @@ secrets/
 logs/
 config/config.toml
 .superpowers/
+# Firebase 서비스 계정 키 (어디에 두어도 커밋되지 않게 한다. 둘 곳은 secrets/)
+*firebase-adminsdk*.json

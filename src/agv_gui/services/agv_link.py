@@ -26,6 +26,6 @@ class AgvLink(QObject):
         """[Slot(int, dict)] 명령을 보내고 결과를 command_result로 알린다."""
         raise NotImplementedError
 
-    def resend(self, payload: dict) -> None:
-        """[Slot(dict)] 누름 유지 중 재송신. 결과를 알리지 않으며 실패하면 버린다."""
+    def resend(self, seq: int, payload: dict) -> None:
+        """[Slot(int, dict)] 누름 유지 중 재송신. seq는 원래 명령의 번호다. 결과를 알리지 않으며 실패하면 버린다."""
         raise NotImplementedError

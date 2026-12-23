@@ -15,12 +15,12 @@ FORWARD, LEFT, STOP = {"cmd": "forward"}, {"cmd": "left"}, {"cmd": "stop"}
 class Rig:
     """컨트롤러와 그 주변(모델, 방출 기록)을 묶은 테스트 도구."""
 
-    def __init__(self, capture, hold_repeat_ms=0, registry=None):
+    def __init__(self, capture, hold_repeat_ms=0, registry=None, **options):
         self.commands = command_table_model()
         self.sensing = sensing_table_model()
         self.ctl = SessionController(
             registry or default_registry(), self.commands, self.sensing,
-            hold_repeat_ms=hold_repeat_ms, clock=lambda: NOW,
+            hold_repeat_ms=hold_repeat_ms, clock=lambda: NOW, **options,
         )
         self.events = []  # 방출 순서 확인용: (이름, 인자...)
         for name in (
@@ -39,7 +39,7 @@ class Rig:
 
     @property
     def resends(self):
-        return [args[0] for args in self.named("resend_requested")]
+        return self.named("resend_requested")  # (seq, payload)
 
     def run(self):
         self.ctl.start()
@@ -156,7 +156,7 @@ def test_resend_repeats_without_adding_rows(qtbot, capture):  # T-17
     rig.run()
     rig.ctl.on_command_pressed("forward")
     qtbot.waitUntil(lambda: len(rig.resends) >= 3, timeout=2000)
-    assert set(map(str, rig.resends)) == {str(FORWARD)}
+    assert rig.resends == [(1, FORWARD)] * len(rig.resends)  # 원래 명령의 번호 (6.1.1)
     assert rig.commands.rowCount() == 1
     rig.ctl.on_command_released("forward")
     count = len(rig.resends)
@@ -171,7 +171,7 @@ def test_resend_follows_active_command(qtbot, capture):
     rig.ctl.on_command_pressed("left")
     before = len(rig.resends)
     qtbot.waitUntil(lambda: len(rig.resends) >= before + 2, timeout=2000)
-    assert rig.resends[before:] == [LEFT] * (len(rig.resends) - before)
+    assert rig.resends[before:] == [(2, LEFT)] * (len(rig.resends) - before)
 
 
 def test_resend_stops_when_session_stops(qtbot, capture):
@@ -357,3 +357,104 @@ def test_controller_rejects_registry_with_unknown_release_id(qtbot):
     registry.add(CommandSpec("lift_up", "리프트 상승", {"cmd": "lift_up"}, mode="hold", release_id="nope"))
     with pytest.raises(ValueError, match="nope"):
         SessionController(registry, command_table_model(), sensing_table_model())
+
+
+# --- D-1: 재송신은 원래 명령의 번호를 쓴다 ---
+def test_resend_keeps_the_hold_seq_when_a_click_command_comes_between(qtbot, capture):
+    registry = default_registry()
+    registry.add(CommandSpec("horn", "경적", {"cmd": "horn"}))
+    rig = Rig(capture, hold_repeat_ms=10, registry=registry)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("horn")
+    before = len(rig.resends)
+    qtbot.waitUntil(lambda: len(rig.resends) >= before + 2, timeout=2000)
+    assert set(seq for seq, _ in rig.resends) == {1}
+
+
+# --- D-3: 서비스가 닫힘 응답을 주지 않아도 STOPPING에 갇히지 않는다 ---
+def test_stopping_gives_up_after_the_timeout(qtbot, capture, caplog):
+    rig = Rig(capture, stopping_timeout_ms=30)
+    rig.run()
+    rig.ctl.stop()
+    assert rig.ctl.state is SessionState.STOPPING
+    qtbot.waitUntil(lambda: rig.ctl.state is SessionState.IDLE, timeout=2000)
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    rig.run()  # 다시 시작할 수 있다
+    assert rig.ctl.state is SessionState.RUNNING
+
+
+def test_stopping_timer_does_not_fire_after_a_normal_stop(qtbot, capture, caplog):
+    rig = Rig(capture, stopping_timeout_ms=30)
+    rig.run()
+    rig.ctl.stop()
+    rig.closed()
+    rig.run()
+    count = len(rig.states)
+    qtbot.wait(80)
+    assert rig.ctl.state is SessionState.RUNNING and len(rig.states) == count
+    assert caplog.records == []
+
+
+def test_default_stopping_timeout_is_three_seconds(rig):
+    rig.run()
+    rig.ctl.stop()
+    timer = rig.ctl._stopping_timer
+    assert timer.interval() == 3000 and timer.isSingleShot() and timer.isActive()
+    rig.closed()
+    assert not timer.isActive()
+
+
+# --- D-5: 연결이 끊기면 진행 중이던 누름은 버린다 ---
+@pytest.mark.parametrize("state", [LinkState.DISCONNECTED, LinkState.CONNECTING, LinkState.ERROR])
+def test_link_drop_abandons_the_hold(qtbot, capture, state):
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    qtbot.waitUntil(lambda: len(rig.resends) >= 1, timeout=2000)
+    rig.ctl.on_link_state(state)
+    rig.ctl.on_link_state(LinkState.CONNECTED)  # 버튼은 아직 누르고 있다
+    count = len(rig.resends)
+    qtbot.wait(50)
+    rig.ctl.on_command_released("forward")
+    rig.ctl.on_input_interrupted()
+    assert len(rig.resends) == count
+    assert rig.sends == [(1, FORWARD)] and rig.command_labels() == ["전진"]
+    assert rig.ctl.state is SessionState.RUNNING
+
+
+def test_failed_hold_command_is_abandoned(qtbot, capture):
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_result(1, False, "연결 끊김")
+    count = len(rig.resends)
+    qtbot.wait(50)
+    rig.ctl.on_command_released("forward")
+    assert len(rig.resends) == count
+    assert rig.sends == [(1, FORWARD)] and rig.command_labels() == ["전진"]
+
+
+def test_failure_of_another_command_keeps_the_hold(rig):
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("left")
+    rig.ctl.on_command_result(1, False, "응답 없음")  # 지금 유효한 것은 2번이다
+    rig.ctl.on_command_result(2, True, "")
+    rig.ctl.on_command_released("left")
+    assert rig.sends == [(1, FORWARD), (2, LEFT), (3, STOP)]
+
+
+def test_new_press_works_after_reconnect(qtbot, capture):
+    rig = Rig(capture, hold_repeat_ms=10)
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_link_state(LinkState.DISCONNECTED)
+    rig.ctl.on_link_state(LinkState.CONNECTED)
+    rig.ctl.on_command_released("forward")
+    before = len(rig.resends)
+    rig.ctl.on_command_pressed("left")
+    qtbot.waitUntil(lambda: len(rig.resends) >= before + 1, timeout=2000)
+    rig.ctl.on_command_released("left")
+    assert rig.resends[before] == (2, LEFT)
+    assert rig.sends == [(1, FORWARD), (2, LEFT), (3, STOP)]

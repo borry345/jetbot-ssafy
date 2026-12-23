@@ -24,7 +24,7 @@ class SessionController(QObject):
     uploader_open_requested = Signal()
     uploader_close_requested = Signal()
     send_requested = Signal(int, dict)      # seq, payload
-    resend_requested = Signal(dict)         # payload
+    resend_requested = Signal(int, dict)    # 원래 명령의 seq, payload
     upload_requested = Signal(object)       # SensingRecord
 
     def __init__(
@@ -34,6 +34,7 @@ class SessionController(QObject):
         sensing_model,
         hold_repeat_ms: int = 200,
         clock: Callable[[], datetime] = datetime.now,
+        stopping_timeout_ms: int = 3000,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -49,6 +50,7 @@ class SessionController(QObject):
         self._sensing_seq = SequenceCounter()
         # 지금 유효한 주행(hold) 명령. 한 번에 하나만 유효하다 (FR-17).
         self._active: CommandSpec | None = None
+        self._active_seq = 0
         self._cloud_state = LinkState.DISCONNECTED
         self._link_closed = True
         self._cloud_closed = True
@@ -56,6 +58,10 @@ class SessionController(QObject):
         self._resend_timer.setInterval(hold_repeat_ms)
         self._resend_timer.timeout.connect(self._resend_active)
         self._hold_repeat_ms = hold_repeat_ms
+        self._stopping_timer = QTimer(self)
+        self._stopping_timer.setSingleShot(True)
+        self._stopping_timer.setInterval(stopping_timeout_ms)
+        self._stopping_timer.timeout.connect(self._give_up_stopping)
 
     @property
     def state(self) -> SessionState:
@@ -79,6 +85,7 @@ class SessionController(QObject):
         self._link_closed = False
         self._cloud_closed = self._cloud_state is LinkState.ERROR
         self._set_state(SessionState.STOPPING)
+        self._stopping_timer.start()
         self.link_close_requested.emit()
         self.uploader_close_requested.emit()
 
@@ -86,6 +93,8 @@ class SessionController(QObject):
     def on_link_state(self, state) -> None:
         if state is LinkState.CONNECTED and self._state is SessionState.STARTING:
             self._set_state(SessionState.RUNNING)
+        elif state is not LinkState.CONNECTED and self._state is SessionState.RUNNING:
+            self._abandon_active()
         elif state is LinkState.DISCONNECTED and self._state is SessionState.STOPPING:
             self._link_closed = True
             self._finish_stopping()
@@ -111,9 +120,9 @@ class SessionController(QObject):
             # 뗄 때 보낼 명령이 다른 hold 명령(예: 주행 중 리프트)으로 바뀌면,
             # 앞의 명령을 먼저 끝내야 그 동작이 멈추지 않은 채 남지 않는다.
             self._release_active()
-        self._execute(spec)
+        seq = self._execute(spec)
         if spec.mode == "hold":
-            self._active = spec
+            self._active, self._active_seq = spec, seq
             if self._hold_repeat_ms > 0:
                 self._resend_timer.start()
 
@@ -131,6 +140,8 @@ class SessionController(QObject):
         status = CommandStatus.SENT if ok else CommandStatus.FAILED
         # 그 행이 이미 15행 밖으로 밀려났으면 갱신할 것이 없다.
         self._command_model.update(seq, status, error or None)
+        if not ok and self._active is not None and seq == self._active_seq:
+            self._abandon_active()
 
     # --- 모니터링 ---
     @Slot(str, dict, object)
@@ -148,13 +159,21 @@ class SessionController(QObject):
 
     def _finish_stopping(self) -> None:
         if self._link_closed and self._cloud_closed:
+            self._stopping_timer.stop()
             self._set_state(SessionState.IDLE)
 
-    def _execute(self, spec: CommandSpec) -> None:
-        """명령 1건을 기록하고 송신을 요청한다."""
+    @Slot()
+    def _give_up_stopping(self) -> None:
+        """서비스가 닫힘을 알려 주지 않아도 사용자가 다시 시작할 수 있게 한다."""
+        log.warning("%d ms 안에 연결 정리가 끝나지 않아 대기 상태로 돌아갑니다", self._stopping_timer.interval())
+        self._set_state(SessionState.IDLE)
+
+    def _execute(self, spec: CommandSpec) -> int:
+        """명령 1건을 기록하고 송신을 요청한다. 붙인 번호를 돌려준다."""
         seq = self._command_seq.next()
         self._command_model.append(CommandRecord(seq, self._clock(), spec.id, spec.label))
         self.send_requested.emit(seq, dict(spec.payload))
+        return seq
 
     def _release_active(self) -> None:
         """유효한 주행 명령이 있으면 끝내고 그 명령의 release 명령(정지)을 보낸다."""
@@ -164,6 +183,14 @@ class SessionController(QObject):
         self._resend_timer.stop()
         self._execute(self._registry.get(spec.release_id))
 
+    def _abandon_active(self) -> None:
+        """누름을 버린다. 버튼을 계속 누르고 있어도 재접속 뒤에 다시 움직이지 않는다.
+
+        정지는 보낼 곳이 없으므로 만들지 않는다. 재접속한 링크가 스스로 보낸다 (명세서 4장).
+        """
+        self._active = None
+        self._resend_timer.stop()
+
     def _resend_active(self) -> None:
         if self._active is not None:
-            self.resend_requested.emit(dict(self._active.payload))
+            self.resend_requested.emit(self._active_seq, dict(self._active.payload))

@@ -86,7 +86,7 @@ def test_hold_resends_without_new_rows(ctx, qtbot):  # T-17
     start(ctx, qtbot)
     qtbot.mousePress(ctx.window.ui.btnUp, Qt.LeftButton)
     qtbot.waitUntil(lambda: len(ctx.link.resent) >= 3, timeout=WAIT)
-    assert ctx.link.resent[0] == {"cmd": "forward"}
+    assert ctx.link.resent[0] == (1, {"cmd": "forward"})
     assert ctx.window.ui.tblCommand.model().rowCount() == 1
     qtbot.mouseRelease(ctx.window.ui.btnUp, Qt.LeftButton)
 

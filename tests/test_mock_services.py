@@ -69,13 +69,13 @@ def test_send_with_fail_sends(qtbot, capture):
 def test_resend_records_without_result(link, capture):
     results = capture(link.command_result)
     link.open()
-    link.resend(FORWARD)
-    assert link.resent == [FORWARD]
+    link.resend(3, FORWARD)
+    assert link.resent == [(3, FORWARD)]
     assert results == []
 
 
 def test_resend_when_closed_is_dropped(link):
-    link.resend(FORWARD)
+    link.resend(3, FORWARD)
     assert link.resent == []
 
 
@@ -196,9 +196,9 @@ def test_mock_link_history_is_bounded(link):
     link.open()
     for seq in range(1, 1501):
         link.send(seq, {"cmd": "forward", "n": seq})
-        link.resend({"n": seq})
+        link.resend(seq, {"n": seq})
     assert len(link.sent) == 1000 and link.sent[-1] == (1500, {"cmd": "forward", "n": 1500})
-    assert len(link.resent) == 1000 and link.resent[-1] == {"n": 1500}
+    assert len(link.resent) == 1000 and link.resent[-1] == (1500, {"n": 1500})
 
 
 def test_mock_uploader_history_is_bounded(qtbot):

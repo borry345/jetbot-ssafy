@@ -29,7 +29,7 @@ class MockAgvLink(AgvLink):
         self._tick = 0
         self._timer: QTimer | None = None
         self.sent: list[tuple[int, dict]] = []
-        self.resent: list[dict] = []
+        self.resent: list[tuple[int, dict]] = []
 
     @Slot()
     def open(self) -> None:
@@ -67,10 +67,10 @@ class MockAgvLink(AgvLink):
             _keep_recent(self.sent, (seq, payload))
             self.command_result.emit(seq, True, "")
 
-    @Slot(dict)
-    def resend(self, payload: dict) -> None:
+    @Slot(int, dict)
+    def resend(self, seq: int, payload: dict) -> None:
         if self._connected:
-            _keep_recent(self.resent, payload)
+            _keep_recent(self.resent, (seq, payload))
 
     def _disconnect(self) -> None:
         self._connected = False

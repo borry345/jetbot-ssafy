@@ -51,7 +51,7 @@ QGroupBox {
     background: #F6F8F9;
     border: 1px solid #C3CCD2;
     border-radius: 8px;
-    margin-top: 22px;
+    margin-top: 26px;
     padding: 8px;
     font-weight: 600;
 }
@@ -59,7 +59,7 @@ QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
     left: 2px;
-    padding: 0 2px 4px 2px;
+    padding: 0 2px;
 }
 
 /* 테이블 */

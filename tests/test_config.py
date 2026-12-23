@@ -74,3 +74,25 @@ def test_qos_and_keepalive_are_read_and_range_is_explained(tmp_path):
     assert (s.mqtt.command_qos, s.mqtt.sensing_qos, s.mqtt.keepalive_s) == (2, 1, 1)
     with pytest.raises(ConfigError, match=r"\[mqtt\] command_qos: 2 이하"):
         load_settings(write(tmp_path, "[mqtt]\ncommand_qos = 3"))
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        ("[mqtt]\nport = 0", "[mqtt] port: 1 이상이어야 합니다"),
+        ("[mqtt]\nport = 65536", "[mqtt] port: 65535 이하여야 합니다"),
+        ('[app]\nagv_id = ""', "[app] agv_id: "),
+        ('[app]\nagv_id = "a/b"', "[app] agv_id: "),
+        ('[app]\nagv_id = "a b"', "[app] agv_id: "),
+        ('[app]\nagv_id = "a\\tb"', "[app] agv_id: "),
+    ],
+)
+def test_port_range_and_agv_id_are_checked(tmp_path, body, message):  # F-11: 토픽과 문서 경로에 들어간다
+    with pytest.raises(ConfigError) as error:
+        load_settings(write(tmp_path, body))
+    assert str(error.value).startswith(message)
+
+
+@pytest.mark.parametrize("port", [1, 65535])
+def test_port_limits_are_allowed(tmp_path, port):
+    assert load_settings(write(tmp_path, f"[mqtt]\nport = {port}")).mqtt.port == port

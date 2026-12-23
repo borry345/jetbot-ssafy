@@ -125,3 +125,23 @@
 - 버린 기록은 `seq`와 사유만 로그에 남고 데이터는 남지 않는다.
 - `agv_id`가 Firestore 예약 이름(`__x__` 꼴, `.`, `..`)이면 모든 기록이 거부되어 버려질 것으로 보인다. 설정에서 거르지 않으며 시험하지 않았다.
 - RBP5에서는 실행하지 않았다. 시스템 시각이 틀리면 인증에 실패한다.
+
+## 9. RBP5 이전 검증 (커밋 `4a55764`, Raspberry Pi 5, Debian 13 trixie aarch64, Python 3.13.5, PySide6 6.12.1, Mosquitto 2.0.21)
+
+SSH로 접속해 `/home/pi/rbp5-mqtt`에 설치했다. 화면은 모니터 없이 가상 출력(1920×1080)이었다.
+
+| 검증 | 결과 |
+|---|---|
+| `pip install -r requirements.txt` (venv) | 성공. PySide6는 pip 휠로 설치됨 |
+| `pytest -m "not integration"` | 291 passed |
+| `pytest -m mqtt` | 22 passed, 3회 연속. 테스트 전용 브로커만 사용, 기존 Mosquitto 서비스(1883)는 그대로 |
+| `pytest -m firebase` | 4 passed |
+| 데스크톱(Wayland, labwc)에서 실행 | 기본 설정(mock)으로 10초 실행, 오류 출력 없음. 화면 캡처로 한글 표시 확인 |
+
+RBP5에서 드러나 고친 것:
+
+- **테스트가 Mosquitto를 못 찾음** (`5f0b7df`): Debian은 `/usr/sbin/mosquitto`에 두며 일반 사용자 PATH에 없다. 22개가 건너뛰어졌다.
+- **`test_command_stuck_in_a_stalled_network_is_never_delivered_late` 실패** (`4a55764`): 제품이 아니라 테스트 중계기의 OS 차이였다. Linux는 RST를 받은 소켓에서도 이미 받아 둔 데이터를 `recv`로 내주고(Windows는 오류), 중계기가 그 명령을 브로커에 전달했다. 중계기가 `SO_ERROR`를 보고 버리게 했다. 링크의 RST를 끄면 이 테스트가 다시 실패하는 것을 RBP5에서 확인했으므로 검증력은 유지된다.
+- **한글 글꼴 없음**: `fonts-noto-cjk`를 apt로 설치했다. 설치 전에는 모든 한글이 네모로 나왔다. 새 RBP5에 설치할 때 필요하다.
+
+하지 않은 것: 실제 모니터·터치 확인, `link = "mqtt"` / `uploader = "firebase"`로 화면 실행, 부팅 시 자동 실행. 창 제목 표시줄의 한글은 글꼴 설치 전에 뜬 데스크톱이라 아직 네모이며, 재로그인 뒤 확인이 필요하다.

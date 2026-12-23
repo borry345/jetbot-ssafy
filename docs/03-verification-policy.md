@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.0 |
+| 문서 버전 | v1.1 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 |
 | 관련 문서 | [01-project-plan.md](01-project-plan.md) (기획서), [02-specification.md](02-specification.md) (명세서) |
@@ -81,21 +81,21 @@
 
 ## 3. 필수 검증
 
-정확한 명령어는 P1에서 프로젝트 구조를 만들 때 확정해 이 장에 채운다. 아래 명령어는 기준안이다.
+명령어는 프로젝트 폴더에서 가상환경(`.venv`)의 Python으로 실행한다. 테스트는 `tests/conftest.py`가 `QT_QPA_PLATFORM=offscreen`을 기본으로 넣으므로 화면이 없어도 돈다.
 
 ### 3.1 빌드 (모든 태스크)
 Python 프로젝트이므로 "빌드"는 다음 세 가지가 오류 없이 끝나는 것이다.
 
-| # | 내용 | 명령어 (기준안) |
+| # | 내용 | 명령어 |
 |---|---|---|
-| B-1 | 의존성 설치 | `pip install -r requirements.txt` |
-| B-2 | `.ui` 변환 | `pyside6-uic src/agv_gui/ui/main_window.ui -o src/agv_gui/ui/ui_main_window.py` |
-| B-3 | Mock 모드 기동 확인: 창을 띄우고 시작→종료→창 닫기까지 오류·잔류 스레드 없이 끝남 | `QT_QPA_PLATFORM=offscreen python -m pytest tests/test_smoke.py` |
+| B-1 | 의존성 설치 | `python -m pip install -r requirements.txt` |
+| B-2 | `.ui` 변환. 변환 뒤 `git status`가 깨끗해야 한다 (커밋된 변환 결과가 최신) | `pyside6-uic src/agv_gui/ui/main_window.ui -o src/agv_gui/ui/ui_main_window.py` |
+| B-3 | Mock 모드 기동 확인: 창을 띄우고 시작→종료→창 닫기까지 오류·잔류 스레드 없이 끝남 | `python -m pytest tests/test_smoke.py` |
 
 ### 3.2 테스트
-| 구분 | 대상 | 실행 조건 | 명령어 (기준안) |
+| 구분 | 대상 | 실행 조건 | 명령어 |
 |---|---|---|---|
-| 단위·화면 테스트 | Domain, App, UI (Mock 사용) | **모든 태스크에서 필수** | `QT_QPA_PLATFORM=offscreen python -m pytest -m "not integration"` |
+| 단위·화면 테스트 | Domain, App, UI (Mock 사용) | **모든 태스크에서 필수** | `python -m pytest -m "not integration"` |
 | 계층 규칙 검사 | UI에 통신 라이브러리 import 없음, Domain에 Qt import 없음 (T-13) | **모든 태스크에서 필수** | 위 명령에 포함 |
 | MQTT 통합 테스트 | 로컬 브로커 사용 (T-08, T-10, T-18) | P3 이후, `services/mqtt_agv_link.py` 또는 MQTT 설정을 건드린 태스크 | `python -m pytest -m mqtt` |
 | Firebase 통합 테스트 | 테스트용 프로젝트 사용 (T-11) | P4 이후, `services/firebase_uploader.py`를 건드린 태스크 | `python -m pytest -m firebase` |
@@ -105,7 +105,9 @@ Python 프로젝트이므로 "빌드"는 다음 세 가지가 오류 없이 끝�
 - 통합 테스트는 실제 AGV와 운영용 Firebase 데이터를 쓰지 않는다.
 
 ### 3.3 스크린샷 (UI 변경 태스크)
-실제 창을 렌더링해 저장한다. 오프스크린 렌더링(`QWidget.grab()`)을 기본으로 하고, 단계 완료 판정 때는 RBP5 실기 화면도 1벌 확보한다.
+실제 창을 렌더링해 저장한다. `python tools/screenshots.py`가 아래 24장(크기·배율 6가지 × 상태 4가지)을 만든다. 한글 글꼴이 필요하므로 오프스크린이 아닌 OS 기본 화면 플랫폼에서 실행한다. 단계 완료 판정 때는 RBP5 실기 화면도 1벌 확보한다.
+
+창 크기는 배율을 적용하기 전의 크기(논리 픽셀)다. 예: 1024×600, 배율 1.25의 그림 파일은 1280×750 픽셀이다.
 
 **화면 크기 × 배율**
 | 창 크기 | 배율 (`QT_SCALE_FACTOR`) | 의미 |
@@ -192,4 +194,5 @@ Python 프로젝트이므로 "빌드"는 다음 세 가지가 오류 없이 끝�
 ## 7. 변경 이력
 | 버전 | 날짜 | 내용 |
 |---|---|---|
+| v1.1 | 2026-12-23 | P1~P2 구현에 맞춰 3장의 명령어 확정, 스크린샷 도구와 창 크기 해석 명시 |
 | v1.0 | 2026-12-23 | 최초 작성 (요청자가 제시한 6개 원칙을 프로젝트에 맞게 구체화) |

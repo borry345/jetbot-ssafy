@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | v1.0 |
+| 문서 버전 | v1.1 |
 | 작성일 | 2026-12-23 |
 | 상태 | 확정 |
 | 관련 문서 | [01-project-plan.md](01-project-plan.md) (기획서) |
@@ -143,6 +143,7 @@
 - **`CommandRegistry`** — `CommandSpec` 목록을 보관. `get(id)`, `by_group(group)` 제공. 초기 등록: 전진·후진·좌회전·우회전(`hold`, `release_id="stop"`)과 정지(`stop`, 버튼 없음).
 - **`CommandRecord`** — 명령 1회 실행 기록: `seq`(항목 번호), `timestamp`, `command_id`, `label`, `status`(`PENDING` / `SENT` / `FAILED`), `error`(선택).
 - **`SensingRecord`** — 수신 데이터 1건: `seq`(항목 번호, RBP5 수신 순서), `received_at`(RBP5 수신 시각), `device_id`, `data`(dict), `device_ts`(장치가 보낸 시각, 있으면).
+- **`SessionState` / `LinkState`** — 세션 상태(4장)와 연결 상태(FR-05)의 열거형.
 - **`SequenceCounter`** — 1부터 증가하는 번호 발급기. 명령용·센싱용 각 1개. 번호는 기록을 만드는 쪽(GUI 스레드의 `SessionController`)에서만 발급한다.
 - **`RecentBuffer(maxlen=15)`** — 추가 시 상한을 넘으면 가장 오래된 것을 제거. 최신순 조회 제공.
 
@@ -153,6 +154,7 @@
 
 #### App
 - **`SessionController`** — GUI 스레드에 거주. 4장의 상태 기계를 소유. 누름·뗌을 명령으로 해석한다: `command_pressed`를 받으면 `CommandRecord`를 만들어 테이블에 추가하고 AgvLink로 송신 요청하며, `hold` 명령이면 "현재 유효한 주행 명령"으로 기억하고 재송신 타이머를 켠다. `command_released`가 현재 유효한 명령의 것이면 타이머를 끄고 `release_id` 명령(정지)을 같은 경로로 기록·송신한다. `input_interrupted`나 세션 정지 시에도 유효한 주행 명령이 있으면 정지를 송신한다. `sensing_received`를 받으면 항목 번호를 붙여 테이블에 추가하고 CloudUploader로 업로드 요청.
+  `SessionController`는 서비스 객체를 직접 참조하지 않는다. 요청 Signal(`link_open_requested`, `link_close_requested`, `send_requested(seq, payload)`, `resend_requested(payload)`, `uploader_open_requested`, `uploader_close_requested`, `upload_requested(record)`)을 방출하고, `bootstrap`이 이를 서비스의 Slot에 연결한다.
 - **`bootstrap`** — 설정 로딩 → 구현체 선택(Mock/실제) → 객체 생성 → 스레드 배치 → Signal 연결 → 창 표시. 종료 시 역순 정리.
 
 #### Service
@@ -166,6 +168,7 @@
   | Signal | `state_changed(state)` | `DISCONNECTED` / `CONNECTING` / `CONNECTED` / `ERROR` |
   | Signal | `sensing_received(device_id: str, data: dict, device_ts)` | 센싱 수신 (번호와 수신 시각은 `SessionController`가 붙인다) |
   | Signal | `command_result(seq: int, ok: bool, error: str)` | 송신 결과 |
+  - **구현 규칙**: 인터페이스(부모 클래스)의 메서드에는 `@Slot`을 붙이지 않고 **구현체에서만** `@Slot`을 붙인다. PySide6에서는 `@Slot`이 붙은 부모 메서드를 자식이 `@Slot`으로 재정의하면 큐 연결이 무시되어 호출한 쪽(GUI) 스레드에서 실행된다. `CloudUploader`도 같다. `tests/test_mock_services.py`가 검사한다.
   - `MockAgvLink`: 타이머로 가짜 센싱 데이터를 생성, 송신은 항상 성공 처리 (옵션으로 실패·지연 주입).
   - `MqttAgvLink`: paho-mqtt 사용. 토픽·페이로드 변환(코덱)을 내부에 격리.
 - **`CloudUploader` (인터페이스)**
@@ -197,8 +200,8 @@
 | 상태 | 시작/정지 버튼 | 조종 버튼 | 설명 |
 |---|---|---|---|
 | `IDLE` | "시작" (활성) | 비활성 | 통신 없음 |
-| `STARTING` | "정지" (활성) | 비활성 | 연결 시도 중. 화면은 정상 조작 가능 |
-| `RUNNING` | "정지" (활성) | 활성 | 모니터링 + 제어 동작 |
+| `STARTING` | "종료" (활성) | 비활성 | 연결 시도 중. 화면은 정상 조작 가능 |
+| `RUNNING` | "종료" (활성) | 활성 | 모니터링 + 제어 동작 |
 | `STOPPING` | 비활성 | 비활성 | 연결 정리 중 |
 
 - `RUNNING` 중 AGV 연결이 끊기면 상태는 `RUNNING`을 유지하고 연결 표시만 바뀐다. AgvLink가 자동 재접속한다. 그동안 누른 명령은 7.2에 따라 처리한다.
@@ -334,7 +337,14 @@ hold_repeat_ms = 200       # 누름 유지 중 재송신 주기, 0이면 끔
 [firebase]
 credential_path = "secrets/service-account.json"
 queue_limit = 1000
+
+[mock]
+sensing_interval_ms = 1000   # 가짜 센싱 주기
+send_delay_ms = 0            # 송신 지연 주입 (T-06은 3000)
+fail_sends = false           # true면 모든 송신 실패
 ```
+
+`config/config.toml`이 없으면 위 값이 기본값으로 쓰인다. 값이 틀리면 어느 절의 어느 항목이 틀렸는지 알리고 실행하지 않는다. `link = "mqtt"`와 `uploader = "firebase"`는 각각 P3, P4에서 구현하며 그 전에는 설정 오류로 처리한다.
 
 ---
 
@@ -343,29 +353,27 @@ queue_limit = 1000
 ### 7.1 배치
 
 ```
-┌───────────────────────────────────────────────────────────────────────┐
-│ AGV 원격 관제                         AGV ● 연결됨    Cloud ● 연결됨    │
-├───────────────────────────┬───────────────────────────────────────────┤
-│                           │ Command Table                             │
-│        [  시작  ]          │ ┌────┬─────────────────────┬──────┬──────┐ │
-│                           │ │번호│ 시간                │ 명령 │ 결과 │ │
-│  ┌─ 주행 ──────────────┐   │ │ 13 │ 2026-12-23 10:15:32 │ 정지 │전송됨│ │
-│  │        [ ▲ ]        │   │ │ 12 │ 2026-12-23 10:15:30 │ 전진 │전송됨│ │
-│  │  [ ◀ ]       [ ▶ ]  │   │ │ …  (최대 15행)                        │ │
-│  │        [ ▼ ]        │   │ └────┴─────────────────────┴──────┴──────┘ │
-│  └─────────────────────┘   ├───────────────────────────────────────────┤
-│                           │ Sensing Table                             │
-│  ┌─ 추가 기능 ──────────┐   │ ┌────┬─────────────────────┬─────┬───────┐ │
-│  │ (명령이 등록되면      │   │ │번호│ 시간                │ 장치│ 데이터│ │
-│  │  버튼이 자동 생성)    │   │ │ 57 │ 2026-12-23 10:15:31 │agv01│battery=87, speed=0.4│
-│  └─────────────────────┘   │ │ …  (최대 15행)                        │ │
-│                           │ └────┴─────────────────────┴─────┴───────┘ │
-└───────────────────────────┴───────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ AGV 원격 관제                                  AGV ● 연결됨     Cloud ● 연결됨     │
+├──────────────────┬──────────────────────────────┬────────────────────────────────┤
+│ [    시작     ]  │ Command Table                │ Sensing Table                  │
+│                  │ 번호 시간            명령 결과 │ 번호 시간            장치  데이터 │
+│ 주행             │  13  …10:15:32  정지  전송됨  │  57  …10:15:31  agv01  battery= │
+│ ┌──────────────┐ │  12  …10:15:30  전진  전송됨  │  56  …10:15:30  agv01  battery= │
+│ │     [▲]      │ │  …                           │  …                             │
+│ │ [◀]     [▶]  │ │  (최대 15행)                  │  (최대 15행)                    │
+│ │     [▼]      │ │                              │                                │
+│ └──────────────┘ │                              │                                │
+│ 추가 기능         │                              │                                │
+│ ┌──────────────┐ │                              │                                │
+│ │ (자동 생성)   │ │                              │                                │
+│ └──────────────┘ │                              │                                │
+└──────────────────┴──────────────────────────────┴────────────────────────────────┘
 ```
 
-- 좌측: 제어 영역 (시작 버튼, 방향 패드, 확장 영역). 우측: 모니터링 영역 (테이블 2개).
-- **목업 기준 배치 (우선 적용)**: 두 테이블은 위 그림처럼 위아래가 아니라 **좌우로 나란히** 둔다 (제어 영역 | Command Table | Sensing Table). 위아래로 쌓으면 최소 높이 600에서 15행씩 30행이 스크롤 없이 들어가지 않기 때문이다.
-- 동작 중일 때 시작 버튼의 표시는 **"종료"** 로 한다. AGV의 "정지" 명령과 이름이 겹치지 않게 하기 위함이며, 기능은 FR-04와 같다.
+- 왼쪽부터 **제어 영역 | Command Table | Sensing Table** 순서로 좌우로 나란히 둔다. 테이블을 위아래로 쌓으면 최소 높이 600에서 15행씩 30행이 스크롤 없이 들어가지 않기 때문이다.
+- 제어 영역에는 시작 버튼, 방향 패드, 확장 영역(등록된 추가 명령의 버튼이 자동 생성되는 곳)을 둔다.
+- 시작 버튼의 표시는 대기 중 **"시작"**, 그 외에는 **"종료"** 다. AGV의 "정지" 명령과 이름이 겹치지 않게 하기 위함이며, 기능은 FR-04와 같다.
 - 시각 디자인(색·글꼴·버튼 모양)은 디자인 목업을 기준으로 한다: https://claude.ai/artifact/9iBSqkMpgoDMcXgW6nfTkC
 - 테이블은 읽기 전용이며 15행이 스크롤 없이 보이도록 높이를 잡는다.
 - 열 구성 — Command: `번호 / 시간 / 명령 / 결과`, Sensing: `번호 / 시간 / 장치 / 데이터`.
@@ -412,7 +420,7 @@ queue_limit = 1000
 
 ---
 
-## 9. 프로젝트 구조 (P1에서 생성 예정)
+## 9. 프로젝트 구조
 
 ```
 rbp5-mqtt/
@@ -428,6 +436,7 @@ rbp5-mqtt/
 │   │   ├─ commands.py         CommandSpec, CommandRegistry
 │   │   ├─ records.py          CommandRecord, SensingRecord
 │   │   ├─ sequence.py         SequenceCounter
+│   │   ├─ states.py           SessionState, LinkState
 │   │   └─ recent_buffer.py    RecentBuffer
 │   ├─ app/
 │   │   └─ session_controller.py
@@ -440,10 +449,15 @@ rbp5-mqtt/
 │   │   └─ firebase_uploader.py (P4)
 │   └─ ui/
 │       ├─ main_window.ui      Qt Creator 산출물
+│       ├─ ui_main_window.py   pyside6-uic 변환 결과 (직접 수정 금지)
+│       ├─ style.qss           색·글꼴·버튼 모양
 │       ├─ main_window.py
 │       ├─ command_panel.py
 │       └─ record_table_model.py
 ├─ tests/
+├─ tools/
+│   └─ screenshots.py          검증용 스크린샷 생성 (검증 정책 3.3)
+├─ pyproject.toml, pytest.ini
 └─ requirements.txt
 ```
 
@@ -480,4 +494,5 @@ rbp5-mqtt/
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v0.1 | 2026-12-23 | 초안 작성 |
+| v1.1 | 2026-12-23 | P1~P2 구현 반영: 7.1 그림을 좌우 배치로 교체, `[mock]` 설정 추가, 서비스 인터페이스의 `@Slot` 구현 규칙 추가, 프로젝트 구조 갱신 |
 | v1.0 | 2026-12-23 | 주행 버튼을 누름 유지형으로 변경 (FR-12, FR-15~19), 항목 번호 추가 (FR-26~28), 안전 정지 규약 추가 (6.1.3), 테이블 열 구성·기술 선택 확정 |

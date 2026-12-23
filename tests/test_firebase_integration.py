@@ -77,7 +77,7 @@ class Sandbox:
         left = [doc_id for doc_id in self.ids if self.read(doc_id).exists]
         self._writer.close()
         assert left == [], f"지우지 못한 문서: {self.path} {left}"
-        print(f"\n{self.path}: {len(self.ids)}건 쓰고 모두 지움 (이번 실행 합계 {Sandbox.total}건)")
+        print(f"\n{self.path}: {len(self.ids)}건 시도하고 모두 지움 (이번 실행 합계 {Sandbox.total}건)")
 
 
 class _RecordingWriter:
@@ -156,6 +156,22 @@ def test_record_written_twice_is_one_document(qtbot, sandbox, uploader):  # F-1
     assert uploader.failures == ["Firestore에 저장하지 못했습니다"]  # 일부러 잃어버린 응답 하나뿐
     assert states == [LinkState.CONNECTING, LinkState.CONNECTED, LinkState.DISCONNECTED, LinkState.CONNECTED]
     assert len(sandbox.ids) == 1 and sandbox.listed_ids() == sandbox.ids
+
+
+def test_nested_array_is_stored_and_only_the_refused_record_is_discarded(qtbot, sandbox, uploader):  # 6.2.1
+    """배열 안의 배열은 그대로 저장된다. 서버가 거부하는 기록(예약된 항목 이름)은 그것만 버린다."""
+    states = []
+    uploader.state_changed.connect(states.append)
+    good, nested, refused = {"battery": 87}, {"map": [[1, 2]]}, {"__x__": 1}
+    uploader.open()
+    for seq, data in enumerate((good, nested, refused, good), start=1):
+        uploader.upload(SensingRecord(seq, datetime.now(), sandbox.agv_id, data))
+    qtbot.waitUntil(lambda: len(uploader._queue) == 0 or len(uploader.failures) > 1, timeout=WAIT)
+    assert uploader.failures == ["저장할 수 없는 형식의 기록 1건을 버렸습니다"]
+    assert states == [LinkState.CONNECTING, LinkState.CONNECTED]
+    stored = [sandbox.read(doc_id).to_dict() for doc_id in sandbox.stored_ids]
+    assert [(document["seq"], document["data"]) for document in stored] == [(1, good), (2, nested), (4, good)]
+    assert sorted(sandbox.listed_ids()) == sorted(sandbox.stored_ids)
 
 
 def test_program_stores_what_it_receives(qtbot, sandbox, monkeypatch):  # T-11, FR-30

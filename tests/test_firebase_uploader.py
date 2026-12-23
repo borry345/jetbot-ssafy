@@ -2,6 +2,7 @@
 import gc
 import json
 import logging
+import re
 import socket
 import subprocess
 import sys
@@ -22,7 +23,7 @@ from agv_gui.config import FirebaseSettings, Settings
 from agv_gui.domain.records import SensingRecord
 from agv_gui.domain.states import LinkState, SessionState
 from agv_gui.services import firebase_uploader
-from agv_gui.services.firebase_uploader import FirebaseUploader, FirestoreWriter
+from agv_gui.services.firebase_uploader import DataRejected, FirebaseUploader, FirestoreWriter
 
 WAIT = 10000
 CONNECTING, CONNECTED = LinkState.CONNECTING, LinkState.CONNECTED
@@ -40,6 +41,7 @@ class FakeCloud:
         self.calls = []       # 시도마다 (경로, [(ID, seq)], 제한 시간)
         self.stored = {}      # 문서 ID → seq (저장된 순서)
         self.error = None     # 예외를 넣으면 모든 쓰기가 실패한다
+        self.bad = set()      # 이 seq가 들어 있는 묶음은 통째로 거부된다
         self.gate = threading.Event()  # 지우면 쓰기가 멈춘다
         self.gate.set()
         self.opened = []
@@ -65,6 +67,8 @@ class _FakeWriter:
         assert cloud.gate.wait(30)
         if error is not None:
             raise error
+        if any(doc["seq"] in cloud.bad for _, doc in docs):
+            raise DataRejected from ValueError("cannot store")
         for doc_id, doc in docs:
             cloud.stored[doc_id] = doc["seq"]
 
@@ -230,6 +234,83 @@ def test_retry_interval_doubles_to_30_seconds_and_resets(rig):
     assert rig.uploader._retry_timer.interval() == 1000
 
 
+# --- 저장할 수 없는 기록: 그것만 버리고 나머지는 순서대로 보낸다 ---
+def discarded(rig):
+    """upload_failed로 알린 버린 건수의 합."""
+    counts = [re.fullmatch(r"저장할 수 없는 형식의 기록 (\d+)건을 버렸습니다", reason) for reason in rig.failures]
+    return sum(int(match[1]) for match in counts)  # 다른 사유가 섞여 있으면 여기서 실패한다
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{5}, {1}, {10}, {4, 7}, {4, 5}, {1, 10}, set(range(1, 11))],
+    ids=["middle", "first", "last", "two", "two adjacent", "both ends", "all"],
+)
+def test_only_the_bad_records_are_discarded(rig, monkeypatch, caplog, bad):
+    monkeypatch.setattr(firebase_uploader, "DROP_NOTICE_MS", 20)
+    rig.cloud.bad = bad
+    rig.uploader.open()
+    with caplog.at_level(logging.WARNING):
+        rig.upload(*range(1, 11))
+        rig.until(lambda: len(rig.uploader._queue) == 0 and discarded(rig) == len(bad))
+    assert rig.cloud.seqs == [seq for seq in range(1, 11) if seq not in bad]
+    assert rig.states == [CONNECTING, CONNECTED]  # 연결 문제가 아니므로 표시를 바꾸지 않는다
+    logged = [int(seq) for r in caplog.records for seq in re.search(r"seq ([\d, ]+)", r.getMessage())[1].split(",")]
+    assert logged == sorted(bad)
+    assert "ValueError: cannot store" in caplog.text
+    ids = {}
+    for _, docs, _ in rig.cloud.calls:
+        for doc_id, seq in docs:
+            assert ids.setdefault(seq, doc_id) == doc_id  # 나눠 보내도 문서 ID는 그대로다
+
+
+def test_isolating_does_not_wait_and_batches_grow_back(rig):
+    rig.cloud.bad = {150}
+    rig.uploader.open()
+    rig.upload(*range(1, 1001))
+    rig.until(lambda: len(rig.uploader._queue) == 0)
+    assert len(rig.cloud.stored) == 999 and not rig.uploader._retry_timer.isActive()
+    assert len(rig.cloud.calls) < 40
+    assert len(rig.cloud.calls[-2][1]) == 100
+
+
+def test_discards_are_reported_in_groups(rig, monkeypatch):
+    monkeypatch.setattr(firebase_uploader, "DROP_NOTICE_MS", 1000)
+    rig.cloud.bad = {1, 2, 3, 4, 5}
+    rig.uploader.open()
+    rig.upload(1, 2, 3, 4, 5)
+    rig.until(lambda: len(rig.uploader._queue) == 0)
+    rig.until(lambda: discarded(rig) == 5)
+    assert len(rig.failures) == 2  # 첫 건은 바로, 나머지는 묶어서
+
+
+def test_network_failure_while_isolating_is_retried_not_discarded(rig):
+    rig.open()
+    rig.cloud.bad = {2}
+    rig.cloud.error = RuntimeError("network")
+    rig.upload(1, 2, 3)
+    for attempt in range(1, 4):
+        rig.until(lambda: len(rig.failures) == attempt)
+        assert rig.retry_now() == 1000 * 2 ** (attempt - 1)
+    rig.until(lambda: len(rig.failures) == 4)
+    assert len(rig.uploader._queue) == 3 and rig.cloud.stored == {}
+    rig.cloud.error = None
+    rig.retry_now()
+    rig.until(lambda: rig.cloud.seqs == [1, 3])
+    assert rig.states == [CONNECTING, CONNECTED, DISCONNECTED, CONNECTED]
+    assert rig.failures[4:] == ["저장할 수 없는 형식의 기록 1건을 버렸습니다"]
+
+
+def test_unreported_discards_are_logged_at_close(rig, caplog):
+    rig.cloud.bad = {1, 2}
+    rig.open()
+    with caplog.at_level(logging.WARNING):
+        rig.upload(1, 2)
+        rig.until(lambda: len(rig.uploader._queue) == 0)
+        rig.uploader.close()
+    assert "seq 1)" in caplog.text and "seq 2)" in caplog.text
+
+
 # --- 검토 초점 3: 상한 ---
 def test_overflow_keeps_the_newest_and_is_reported_in_groups(qtbot, cloud, monkeypatch, caplog):
     monkeypatch.setattr(firebase_uploader, "DROP_NOTICE_MS", 100)
@@ -324,6 +405,7 @@ def test_late_result_does_not_touch_the_next_session(rig, qtbot, late_error):
     assert old[1] == new[1]
     # 옛 세션의 결과를 새 세션보다 먼저 도착시킨다
     rig.uploader._write_answered.emit(rig.uploader._session - 2, "늦은 실패" if late_error else "", "")
+    rig.uploader._write_rejected.emit(rig.uploader._session - 2, "늦은 거부")
     qtbot.wait(50)
     assert (rig.states, rig.failures) == (states, failures) and len(rig.uploader._queue) == 1
     rig.cloud.gate.set()
@@ -565,6 +647,42 @@ def test_real_writer_gives_up_at_the_time_limit(fake_key, silent_server):
         writer.write("agvs/test/sensing", [("a" * 20, {"seq": 1})], 0.5)
     assert time.monotonic() - began < 3
     assert type(error.value).__name__ in ("DeadlineExceeded", "ServiceUnavailable")
+    writer.close()
+
+
+@pytest.mark.parametrize("value", [2**70, "\ud800", eval("[" * 90 + "]" * 90)], ids=["big int", "surrogate", "deep"])
+def test_real_writer_rejects_values_it_cannot_encode(fake_key, silent_server, value):
+    writer = FirestoreWriter(fake_key)
+    began = time.monotonic()
+    with pytest.raises(DataRejected):
+        writer.write("agvs/test/sensing", [("a" * 20, {"seq": 1, "data": {"v": value}})], 5.0)
+    assert time.monotonic() - began < 3  # 서버에 보내기 전에 안다
+    writer.close()
+
+
+def test_real_writer_blames_the_data_only_when_the_server_does(fake_key, silent_server, monkeypatch):
+    from google.api_core import exceptions
+    from google.auth.exceptions import InvalidValue, RefreshError
+    from google.cloud.firestore_v1.batch import WriteBatch
+
+    def outcome(error):
+        def commit(self, retry, timeout):
+            raise error
+
+        monkeypatch.setattr(WriteBatch, "commit", commit)
+        with pytest.raises(Exception) as caught:
+            writer.write("agvs/test/sensing", [("a" * 20, {"seq": 1})], 5.0)
+        return type(caught.value)
+
+    writer = FirestoreWriter(fake_key)
+    assert outcome(exceptions.InvalidArgument("x")) is DataRejected
+    # 보내는 단계의 ValueError 계열은 인증·채널 문제일 수 있으므로 데이터 탓으로 보지 않는다
+    for error in (
+        ValueError("closed channel"), InvalidValue("x"), RefreshError("x"), exceptions.PermissionDenied("x"),
+        exceptions.NotFound("x"), exceptions.FailedPrecondition("x"), exceptions.ResourceExhausted("x"),
+        exceptions.ServiceUnavailable("x"), exceptions.DeadlineExceeded("x"), exceptions.InternalServerError("x"),
+    ):
+        assert outcome(error) is type(error)
     writer.close()
 
 

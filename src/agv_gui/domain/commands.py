@@ -44,6 +44,12 @@ class CommandRegistry:
     def by_group(self, group: str) -> list[CommandSpec]:
         return [spec for spec in self._specs.values() if spec.group == group]
 
+    def validate(self) -> None:
+        """모든 hold 명령의 release_id가 등록된 명령인지 확인한다. 아니면 ValueError."""
+        for spec in self._specs.values():
+            if spec.release_id and spec.release_id not in self._specs:
+                raise ValueError(f"{spec.id}: release_id {spec.release_id!r}가 등록되지 않은 명령입니다")
+
 
 def _drive(command_id: str, label: str, shortcut: str, slot: str) -> CommandSpec:
     return CommandSpec(

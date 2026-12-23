@@ -7,6 +7,7 @@ from agv_gui.domain.states import LinkState
 from agv_gui.services.cloud_uploader import CloudUploader
 
 log = logging.getLogger(__name__)
+HISTORY_LIMIT = 1000  # uploaded에 남기는 최근 건수
 
 
 class MockUploader(CloudUploader):
@@ -25,4 +26,5 @@ class MockUploader(CloudUploader):
     @Slot(object)
     def upload(self, record) -> None:
         self.uploaded.append(record)
+        del self.uploaded[:-HISTORY_LIMIT]
         log.debug("mock upload: %s", record)

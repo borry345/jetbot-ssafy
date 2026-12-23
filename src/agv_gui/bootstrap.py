@@ -55,14 +55,17 @@ class AppContext:
         if self._closed:
             return
         self._closed = True
-        # 주행 중이었다면 여기서 정지 명령이 링크의 대기열에 먼저 들어간다.
-        self.controller.stop()
-        for service, thread in ((self.link, self.link_thread), (self.uploader, self.uploader_thread)):
-            # 앞서 요청한 일이 처리된 뒤에 close가 실행되고, 끝날 때까지 기다린다.
-            QMetaObject.invokeMethod(service, "close", Qt.BlockingQueuedConnection)
-            thread.quit()
-            if not thread.wait(THREAD_WAIT_MS):
-                log.error("스레드가 %d ms 안에 끝나지 않았습니다: %s", THREAD_WAIT_MS, thread.objectName())
+        try:
+            # 주행 중이었다면 여기서 정지 명령이 링크의 대기열에 먼저 들어간다.
+            self.controller.stop()
+        finally:
+            # 위에서 오류가 나더라도 스레드는 반드시 끝낸다.
+            for service, thread in ((self.link, self.link_thread), (self.uploader, self.uploader_thread)):
+                # 앞서 요청한 일이 처리된 뒤에 close가 실행되고, 끝날 때까지 기다린다.
+                QMetaObject.invokeMethod(service, "close", Qt.BlockingQueuedConnection)
+                thread.quit()
+                if not thread.wait(THREAD_WAIT_MS):
+                    log.error("스레드가 %d ms 안에 끝나지 않았습니다: %s", THREAD_WAIT_MS, thread.objectName())
 
 
 def _make_link(settings: Settings) -> AgvLink:

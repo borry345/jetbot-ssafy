@@ -189,3 +189,20 @@ def test_uploader_slots_run_in_the_uploader_thread(qtbot, worker):
     requester.upload_requested.emit(None)
     qtbot.waitUntil(lambda: len(uploader.threads) == 1, timeout=2000)
     assert uploader.threads == [worker]
+
+
+# --- 리뷰 지적: 며칠씩 켜 두어도 Mock의 기록이 끝없이 늘지 않아야 한다 ---
+def test_mock_link_history_is_bounded(link):
+    link.open()
+    for seq in range(1, 1501):
+        link.send(seq, {"cmd": "forward", "n": seq})
+        link.resend({"n": seq})
+    assert len(link.sent) == 1000 and link.sent[-1] == (1500, {"cmd": "forward", "n": 1500})
+    assert len(link.resent) == 1000 and link.resent[-1] == {"n": 1500}
+
+
+def test_mock_uploader_history_is_bounded(qtbot):
+    uploader = MockUploader()
+    for seq in range(1, 1501):
+        uploader.upload(seq)
+    assert len(uploader.uploaded) == 1000 and uploader.uploaded[-1] == 1500

@@ -324,3 +324,36 @@ def test_numbers_continue_after_restart(rig):  # T-14
     assert rig.sends[-1] == (21, FORWARD)
     assert [rig.commands.index(r, 0).data() for r in range(15)] == [str(n) for n in range(21, 6, -1)]
     assert rig.sensing.index(0, 0).data() == "2"
+
+
+# --- 리뷰 지적: 서로 다른 release 명령을 가진 hold 명령이 겹칠 때 ---
+def lift_registry():
+    registry = default_registry()
+    registry.add(CommandSpec("lift_stop", "리프트 정지", {"cmd": "lift_stop"}, visible=False))
+    registry.add(CommandSpec("lift_up", "리프트 상승", {"cmd": "lift_up"}, mode="hold", release_id="lift_stop"))
+    return registry
+
+
+def test_hold_with_other_release_stops_the_previous_hold_first(qtbot, capture):
+    rig = Rig(capture, registry=lift_registry())
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("lift_up")
+    rig.ctl.on_command_released("forward")
+    rig.ctl.on_command_released("lift_up")
+    assert [payload["cmd"] for _, payload in rig.sends] == ["forward", "stop", "lift_up", "lift_stop"]
+
+
+def test_hold_with_same_release_still_switches_without_stop(qtbot, capture):  # FR-17 유지
+    rig = Rig(capture, registry=lift_registry())
+    rig.run()
+    rig.ctl.on_command_pressed("forward")
+    rig.ctl.on_command_pressed("left")
+    assert [payload["cmd"] for _, payload in rig.sends] == ["forward", "left"]
+
+
+def test_controller_rejects_registry_with_unknown_release_id(qtbot):
+    registry = default_registry()
+    registry.add(CommandSpec("lift_up", "리프트 상승", {"cmd": "lift_up"}, mode="hold", release_id="nope"))
+    with pytest.raises(ValueError, match="nope"):
+        SessionController(registry, command_table_model(), sensing_table_model())

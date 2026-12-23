@@ -121,3 +121,14 @@ def test_spec_rejects_unknown_mode():
 def test_spec_defaults_to_click_extra():
     spec = CommandSpec("horn", "경적", {"cmd": "horn"})
     assert (spec.mode, spec.group, spec.visible) == ("click", "extra", True)
+
+
+def test_registry_validate_accepts_defaults():
+    default_registry().validate()
+
+
+def test_registry_validate_names_unknown_release_id():
+    r = default_registry()
+    r.add(CommandSpec("lift_up", "리프트 상승", {"cmd": "lift_up"}, mode="hold", release_id="nope"))
+    with pytest.raises(ValueError, match="lift_up.*nope"):
+        r.validate()

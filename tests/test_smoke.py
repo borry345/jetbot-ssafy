@@ -54,3 +54,28 @@ def test_real_services_are_rejected_for_now(qtbot, field, value):
     with pytest.raises(ConfigError) as error:
         build(replace(base, app=replace(base.app, **{field: value})))
     assert field in str(error.value)
+
+
+def test_shutdown_while_holding_sends_stop_and_finishes(qtbot):  # FR-16: 창 닫기
+    ctx = build(fast_settings())
+    qtbot.addWidget(ctx.window)
+    ctx.window.show()
+    qtbot.mouseClick(ctx.window.ui.btnStart, Qt.LeftButton)
+    qtbot.waitUntil(lambda: ctx.controller.state is SessionState.RUNNING, timeout=3000)
+    qtbot.mousePress(ctx.window.ui.btnUp, Qt.LeftButton)
+    ctx.shutdown()
+    assert [payload["cmd"] for _, payload in ctx.link.sent] == ["forward", "stop"]
+    assert ctx.link_thread.isFinished() and ctx.uploader_thread.isFinished()
+
+
+def test_shutdown_finishes_threads_even_if_stop_fails(qtbot, monkeypatch):
+    ctx = build(Settings())
+    qtbot.addWidget(ctx.window)
+
+    def broken_stop():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ctx.controller, "stop", broken_stop)
+    with pytest.raises(RuntimeError):
+        ctx.shutdown()
+    assert ctx.link_thread.isFinished() and ctx.uploader_thread.isFinished()

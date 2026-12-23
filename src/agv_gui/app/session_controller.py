@@ -37,6 +37,8 @@ class SessionController(QObject):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        # 뗄 때 보낼 명령이 없는 hold 명령은 정지를 보낼 수 없으므로 시작 전에 걸러 낸다.
+        registry.validate()
         self._registry = registry
         self._command_model = command_model
         self._sensing_model = sensing_model
@@ -105,6 +107,10 @@ class SessionController(QObject):
         except KeyError:
             log.warning("등록되지 않은 명령: %s", command_id)
             return
+        if spec.mode == "hold" and self._active is not None and self._active.release_id != spec.release_id:
+            # 뗄 때 보낼 명령이 다른 hold 명령(예: 주행 중 리프트)으로 바뀌면,
+            # 앞의 명령을 먼저 끝내야 그 동작이 멈추지 않은 채 남지 않는다.
+            self._release_active()
         self._execute(spec)
         if spec.mode == "hold":
             self._active = spec

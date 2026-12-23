@@ -4,6 +4,13 @@ from PySide6.QtCore import QThread, QTimer, Slot
 from agv_gui.domain.states import LinkState
 from agv_gui.services.agv_link import AgvLink
 
+HISTORY_LIMIT = 1000  # sent / resent에 남기는 최근 건수. 며칠씩 켜 두어도 메모리가 늘지 않게 한다.
+
+
+def _keep_recent(history: list, item) -> None:
+    history.append(item)
+    del history[:-HISTORY_LIMIT]
+
 
 class MockAgvLink(AgvLink):
     def __init__(
@@ -57,13 +64,13 @@ class MockAgvLink(AgvLink):
         elif self._fail_sends:
             self.command_result.emit(seq, False, "송신 실패")
         else:
-            self.sent.append((seq, payload))
+            _keep_recent(self.sent, (seq, payload))
             self.command_result.emit(seq, True, "")
 
     @Slot(dict)
     def resend(self, payload: dict) -> None:
         if self._connected:
-            self.resent.append(payload)
+            _keep_recent(self.resent, payload)
 
     def _disconnect(self) -> None:
         self._connected = False

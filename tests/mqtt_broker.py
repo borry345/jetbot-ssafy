@@ -26,6 +26,7 @@ def find_mosquitto() -> str | None:
         os.environ.get("MOSQUITTO_EXE"),
         shutil.which("mosquitto"),
         r"C:\Program Files\mosquitto\mosquitto.exe",
+        "/usr/sbin/mosquitto",  # Debian/Raspberry Pi OS: 일반 사용자 PATH에 없다
     ):
         if candidate and Path(candidate).is_file():
             return candidate

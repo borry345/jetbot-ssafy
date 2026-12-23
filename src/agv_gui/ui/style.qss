@@ -15,10 +15,11 @@ QFrame#topBar { background: #16242F; }
 QFrame#topBar QLabel { color: #C9D3DA; background: transparent; }
 QLabel#lblTitle { color: #FFFFFF; font-size: 16px; font-weight: 600; }
 QLabel#lblLinkState, QLabel#lblCloudState { font-weight: 600; }
-QLabel[state="connected"]    { color: #6FD08C; }
-QLabel[state="connecting"]   { color: #F5B800; }
-QLabel[state="disconnected"] { color: #8A97A0; }
-QLabel[state="error"]        { color: #FF8A80; }
+/* 위의 "QFrame#topBar QLabel"보다 우선하도록 같은 경로로 적는다 */
+QFrame#topBar QLabel[state="connected"]    { color: #6FD08C; }
+QFrame#topBar QLabel[state="connecting"]   { color: #F5B800; }
+QFrame#topBar QLabel[state="disconnected"] { color: #8A97A0; }
+QFrame#topBar QLabel[state="error"]        { color: #FF8A80; }
 
 /* 버튼 공통 */
 QPushButton {
@@ -50,14 +51,15 @@ QGroupBox {
     background: #F6F8F9;
     border: 1px solid #C3CCD2;
     border-radius: 8px;
-    margin-top: 10px;
-    padding: 14px 8px 8px 8px;
+    margin-top: 22px;
+    padding: 8px;
     font-weight: 600;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
-    left: 10px;
-    padding: 0 4px;
+    subcontrol-position: top left;
+    left: 2px;
+    padding: 0 2px 4px 2px;
 }
 
 /* 테이블 */

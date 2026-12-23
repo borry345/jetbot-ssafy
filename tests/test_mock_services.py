@@ -124,3 +124,68 @@ def test_mock_uploader_states_and_upload(qtbot, capture):
     uploader.close()
     assert states == [(LinkState.CONNECTED,), (LinkState.DISCONNECTED,)]
     assert uploader.uploaded == [record]
+
+
+# --- 스레드 배치: 구현체의 Slot은 구현체가 사는 스레드에서 실행되어야 한다 (FR-03, NFR-01) ---
+from PySide6.QtCore import QObject, QThread, Signal, Slot
+
+
+class _Requester(QObject):
+    open_requested = Signal()
+    send_requested = Signal(int, dict)
+    upload_requested = Signal(object)
+
+
+class _RecordingLink(AgvLink):
+    """새 구현체(P3의 MqttAgvLink 등)가 쓰게 될 방식 그대로 만든 최소 구현."""
+
+    def __init__(self):
+        super().__init__()
+        self.threads = []
+
+    @Slot()
+    def open(self):
+        self.threads.append(QThread.currentThread())
+
+    @Slot(int, dict)
+    def send(self, seq, payload):
+        self.threads.append(QThread.currentThread())
+
+
+class _RecordingUploader(CloudUploader):
+    def __init__(self):
+        super().__init__()
+        self.threads = []
+
+    @Slot(object)
+    def upload(self, record):
+        self.threads.append(QThread.currentThread())
+
+
+@pytest.fixture
+def worker(qtbot):
+    thread = QThread()
+    thread.start()
+    yield thread
+    thread.quit()
+    assert thread.wait(3000)
+
+
+def test_link_slots_run_in_the_link_thread(qtbot, worker):
+    link, requester = _RecordingLink(), _Requester()
+    requester.open_requested.connect(link.open)
+    requester.send_requested.connect(link.send)
+    link.moveToThread(worker)
+    requester.open_requested.emit()
+    requester.send_requested.emit(1, FORWARD)
+    qtbot.waitUntil(lambda: len(link.threads) == 2, timeout=2000)
+    assert link.threads == [worker, worker]
+
+
+def test_uploader_slots_run_in_the_uploader_thread(qtbot, worker):
+    uploader, requester = _RecordingUploader(), _Requester()
+    requester.upload_requested.connect(uploader.upload)
+    uploader.moveToThread(worker)
+    requester.upload_requested.emit(None)
+    qtbot.waitUntil(lambda: len(uploader.threads) == 1, timeout=2000)
+    assert uploader.threads == [worker]

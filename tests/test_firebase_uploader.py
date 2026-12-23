@@ -1,0 +1,460 @@
+"""FirebaseUploader: 대기열, 재시도, 상태, 종료 (명세서 6.2, FR-30 ~ FR-33 / F-3 ~ F-10). 네트워크를 쓰지 않는다."""
+import logging
+import threading
+import time
+from datetime import datetime
+
+import pytest
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+
+from agv_gui.config import FirebaseSettings
+from agv_gui.domain.records import SensingRecord
+from agv_gui.domain.states import LinkState
+from agv_gui.services import firebase_uploader
+from agv_gui.services.firebase_uploader import FirebaseUploader
+
+WAIT = 10000
+CONNECTING, CONNECTED = LinkState.CONNECTING, LinkState.CONNECTED
+DISCONNECTED, ERROR = LinkState.DISCONNECTED, LinkState.ERROR
+
+
+def record(seq):
+    return SensingRecord(seq, datetime(2026, 12, 23, 10, 15, 31), "agv01", {"n": seq})
+
+
+class FakeCloud:
+    """기록기 흉내. 문서는 cloud에 쌓이고, 실패와 멈춤을 주입할 수 있다."""
+
+    def __init__(self):
+        self.calls = []       # 시도마다 (경로, [(ID, seq)], 제한 시간)
+        self.stored = {}      # 문서 ID → seq (저장된 순서)
+        self.error = None     # 예외를 넣으면 모든 쓰기가 실패한다
+        self.gate = threading.Event()  # 지우면 쓰기가 멈춘다
+        self.gate.set()
+        self.opened = []
+        self.closed = 0
+
+    def factory(self, path):
+        self.opened.append(path)
+        return _FakeWriter(self)
+
+    @property
+    def seqs(self):
+        return list(self.stored.values())
+
+
+class _FakeWriter:
+    def __init__(self, cloud):
+        self._cloud = cloud
+
+    def write(self, collection_path, docs, timeout_s):
+        cloud = self._cloud
+        cloud.calls.append((collection_path, [(doc_id, doc["seq"]) for doc_id, doc in docs], timeout_s))
+        error = cloud.error
+        assert cloud.gate.wait(30)
+        if error is not None:
+            raise error
+        for doc_id, doc in docs:
+            cloud.stored[doc_id] = doc["seq"]
+
+    def close(self):
+        self._cloud.closed += 1
+
+
+class Rig:
+    def __init__(self, qtbot, cloud, **settings):
+        self._qtbot = qtbot
+        self.cloud = cloud
+        self.uploader = FirebaseUploader("agv01", FirebaseSettings(**settings), cloud.factory)
+        self.states, self.failures = [], []
+        self.uploader.state_changed.connect(self.states.append)
+        self.uploader.upload_failed.connect(self.failures.append)
+
+    def until(self, condition):
+        self._qtbot.waitUntil(lambda: bool(condition()), timeout=WAIT)
+
+    def open(self):
+        self.uploader.open()
+        self.until(lambda: self.states and self.states[-1] is CONNECTED)
+        return self
+
+    def upload(self, *seqs):
+        for seq in seqs:
+            self.uploader.upload(record(seq))
+
+    def retry_now(self):
+        """예약된 재시도를 바로 실행하고, 예약돼 있던 간격(ms)을 돌려준다."""
+        timer = self.uploader._retry_timer
+        self.until(timer.isActive)
+        interval = timer.interval()
+        timer.start(0)
+        return interval
+
+
+@pytest.fixture
+def cloud():
+    cloud = FakeCloud()
+    yield cloud
+    cloud.gate.set()
+
+
+@pytest.fixture
+def rig(qtbot, cloud):
+    rig = Rig(qtbot, cloud)
+    yield rig
+    cloud.gate.set()
+    rig.uploader.close()
+
+
+# --- 열기와 저장 ---
+def test_constants_match_the_specification():
+    module = firebase_uploader
+    assert (module.BATCH_LIMIT, module.WRITE_TIMEOUT_S) == (100, 5.0)
+    assert (module.RETRY_FIRST_MS, module.RETRY_MAX_MS, module.DROP_NOTICE_MS) == (1000, 30000, 5000)
+    assert module.CLOSE_WAIT_MS < 1000
+
+
+def test_open_then_upload_stores_the_record(rig):
+    rig.open()
+    assert rig.states == [CONNECTING, CONNECTED]
+    assert rig.cloud.opened == ["secrets/service-account.json"]
+    assert rig.cloud.calls == []  # 열 때 네트워크를 확인하지 않는다
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.seqs == [1])
+    path, [(doc_id, _)], timeout_s = rig.cloud.calls[0]
+    assert path == "agvs/agv01/sensing" and len(doc_id) == 20 and timeout_s == 5.0
+    assert rig.failures == []
+
+
+def test_open_twice_is_one_session(rig):
+    rig.open()
+    rig.uploader.open()
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.seqs == [1])
+    assert rig.states == [CONNECTING, CONNECTED] and len(rig.cloud.opened) == 1
+
+
+def test_records_uploaded_while_connecting_are_sent_in_order(rig):
+    rig.uploader.open()
+    rig.upload(1, 2, 3)
+    assert rig.cloud.calls == []
+    rig.until(lambda: rig.cloud.seqs == [1, 2, 3])
+
+
+def test_backlog_is_split_into_batches_of_100(rig):
+    rig.uploader.open()
+    rig.upload(*range(1, 251))
+    rig.until(lambda: len(rig.cloud.stored) == 250)
+    assert [len(docs) for _, docs, _ in rig.cloud.calls] == [100, 100, 50]
+    assert rig.cloud.seqs == list(range(1, 251))
+
+
+# --- 검토 초점 1: 멈춘 쓰기 ---
+def test_upload_returns_at_once_while_a_write_is_stalled(rig, qtbot):
+    rig.open()
+    rig.cloud.gate.clear()
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.calls)
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(1)
+    began = time.monotonic()
+    rig.upload(*range(2, 102))
+    assert time.monotonic() - began < 0.5
+    rig.until(lambda: len(ticks) >= 20)  # 업로더가 사는 스레드의 이벤트 루프도 계속 돈다
+    assert len(rig.cloud.calls) == 1 and rig.cloud.stored == {}
+    rig.cloud.gate.set()
+    rig.until(lambda: rig.cloud.seqs == list(range(1, 102)))
+
+
+# --- 검토 초점 2: 실패와 복구 ---
+def test_failed_batch_is_retried_with_the_same_ids_and_nothing_is_lost(rig):
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1)
+    rig.until(lambda: rig.failures)
+    rig.upload(2, 3)
+    rig.cloud.error = None
+    rig.retry_now()
+    rig.until(lambda: len(rig.cloud.stored) == 3)
+    first, second = rig.cloud.calls
+    assert second[1][0] == first[1][0]  # 같은 문서 ID
+    assert rig.cloud.seqs == [1, 2, 3]
+    assert rig.states == [CONNECTING, CONNECTED, DISCONNECTED, CONNECTED]
+    assert len(rig.failures) == 1
+
+
+def test_new_records_do_not_cut_the_retry_wait_short(rig, qtbot):
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1)
+    rig.until(rig_waiting(rig))
+    rig.upload(2, 3)
+    qtbot.wait(50)
+    assert len(rig.cloud.calls) == 1
+
+
+def rig_waiting(rig):
+    return lambda: rig.failures and rig.uploader._retry_timer.isActive()
+
+
+def test_retry_interval_doubles_to_30_seconds_and_resets(rig):
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1)
+    intervals = []
+    for attempt in range(1, 8):
+        rig.until(lambda: len(rig.failures) == attempt)
+        if attempt == 7:
+            rig.cloud.error = None
+        intervals.append(rig.retry_now())
+    assert intervals == [1000, 2000, 4000, 8000, 16000, 30000, 30000]
+    rig.until(lambda: rig.cloud.seqs == [1])
+    assert rig.states == [CONNECTING, CONNECTED, DISCONNECTED, CONNECTED]  # 같은 상태를 연달아 내지 않는다
+
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(2)
+    rig.until(lambda: len(rig.failures) == 8)
+    assert rig.uploader._retry_timer.interval() == 1000
+
+
+# --- 검토 초점 3: 상한 ---
+def test_overflow_keeps_the_newest_and_is_reported_in_groups(qtbot, cloud, monkeypatch, caplog):
+    monkeypatch.setattr(firebase_uploader, "DROP_NOTICE_MS", 100)
+    rig = Rig(qtbot, cloud, queue_limit=3)
+    rig.uploader.open()
+    with caplog.at_level(logging.WARNING):
+        rig.upload(*range(1, 11))
+    assert len(rig.failures) == 1 and "1건" in rig.failures[0]  # 첫 건은 바로, 나머지는 묶어서
+    rig.until(lambda: len(rig.failures) == 2)
+    assert "6건" in rig.failures[1]
+    assert [r.levelname for r in caplog.records] == ["WARNING"] * 2
+    rig.until(lambda: cloud.seqs == [8, 9, 10])
+    qtbot.wait(150)
+    assert len(rig.failures) == 2
+    rig.uploader.close()
+
+
+def test_overflow_during_a_write_does_not_remove_unsent_records(qtbot, cloud):
+    rig = Rig(qtbot, cloud, queue_limit=3)
+    rig.open()
+    cloud.gate.clear()
+    rig.upload(1)
+    rig.until(lambda: cloud.calls)
+    rig.upload(2, 3, 4)  # 쓰는 중인 1이 대기열에서 밀려난다
+    cloud.gate.set()
+    rig.until(lambda: cloud.seqs == [1, 2, 3, 4])
+    rig.uploader.close()
+
+
+# --- 검토 초점 4: 닫기 ---
+def test_close_when_idle(rig):
+    rig.open()
+    rig.uploader.close()
+    assert rig.states == [CONNECTING, CONNECTED, DISCONNECTED]
+    assert rig.cloud.closed == 1
+
+
+def test_close_waits_for_a_write_that_is_about_to_finish(rig):
+    rig.open()
+    rig.cloud.gate.clear()
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.calls)
+    threading.Timer(0.05, rig.cloud.gate.set).start()
+    rig.uploader.close()
+    assert rig.cloud.seqs == [1] and rig.cloud.closed == 1
+
+
+def test_close_returns_within_a_second_while_a_write_is_stalled(rig):
+    rig.open()
+    rig.cloud.gate.clear()
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.calls)
+    began = time.monotonic()
+    rig.uploader.close()
+    assert time.monotonic() - began < 1
+    assert rig.states[-1] is DISCONNECTED
+
+
+def test_close_returns_within_a_second_while_the_key_is_being_read(qtbot, cloud):
+    release = threading.Event()
+
+    def slow_factory(path):
+        release.wait(30)
+        return cloud.factory(path)
+
+    uploader = FirebaseUploader("agv01", FirebaseSettings(), slow_factory)
+    states = []
+    uploader.state_changed.connect(states.append)
+    uploader.open()
+    began = time.monotonic()
+    uploader.close()
+    assert time.monotonic() - began < 1
+    release.set()
+    qtbot.waitUntil(lambda: cloud.closed == 1, timeout=WAIT)  # 늦게 만들어진 기록기도 닫힌다
+    qtbot.wait(50)
+    assert states == [CONNECTING, DISCONNECTED]
+
+
+@pytest.mark.parametrize("late_error", [None, RuntimeError("late")])
+def test_late_result_does_not_touch_the_next_session(rig, qtbot, late_error):
+    rig.open()
+    rig.cloud.gate.clear()
+    rig.cloud.error = late_error
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.calls)
+    rig.uploader.close()
+    rig.cloud.error = None
+    rig.uploader.open()
+    rig.until(lambda: len(rig.cloud.calls) == 2)  # 새 세션이 같은 기록을 다시 보내다가 멈춰 있다
+    states, failures = list(rig.states), list(rig.failures)
+    old, new = rig.cloud.calls
+    assert old[1] == new[1]
+    # 옛 세션의 결과를 새 세션보다 먼저 도착시킨다
+    rig.uploader._write_answered.emit(rig.uploader._session - 2, "늦은 실패" if late_error else "", "")
+    qtbot.wait(50)
+    assert (rig.states, rig.failures) == (states, failures) and len(rig.uploader._queue) == 1
+    rig.cloud.gate.set()
+    rig.until(lambda: rig.cloud.closed == 1 and len(rig.uploader._queue) == 0)
+    qtbot.wait(50)
+    assert rig.states == states and rig.failures == failures
+    assert rig.cloud.seqs == [1]
+
+
+def test_close_always_reports_even_after_a_failed_write(rig):
+    """쓰기 실패로 이미 DISCONNECTED여도, 세션 정지는 close()의 DISCONNECTED를 기다린다."""
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1)
+    rig.until(lambda: rig.states[-1] is DISCONNECTED)
+    rig.states.clear()
+    rig.uploader.close()
+    assert rig.states == [DISCONNECTED]
+
+
+def test_close_cancels_the_retry(rig, qtbot):
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1)
+    rig.until(rig_waiting(rig))
+    rig.uploader.close()
+    assert not rig.uploader._retry_timer.isActive()
+
+
+def test_unsent_records_survive_close_and_are_sent_after_reopen(rig, caplog):  # F-8
+    rig.open()
+    rig.cloud.error = RuntimeError("boom")
+    rig.upload(1, 2)
+    rig.until(rig_waiting(rig))
+    with caplog.at_level(logging.WARNING):
+        rig.uploader.close()
+    assert any(r.levelname == "WARNING" and "2건" in r.getMessage() for r in caplog.records)
+    rig.cloud.error = None
+    rig.states.clear()
+    rig.open()
+    rig.upload(3)
+    rig.until(lambda: rig.cloud.seqs == [1, 2, 3])
+    assert rig.states == [CONNECTING, CONNECTED]
+
+
+def test_nothing_left_means_no_warning_at_close(rig, caplog):
+    rig.open()
+    rig.upload(1)
+    rig.until(lambda: rig.cloud.stored and len(rig.uploader._queue) == 0)
+    with caplog.at_level(logging.WARNING):
+        rig.uploader.close()
+    assert caplog.records == []
+
+
+# --- 검토 초점 5: 키를 쓸 수 없음 ---
+def test_unusable_key_is_an_error_and_records_wait(rig, qtbot):
+    def broken(path):
+        raise FileNotFoundError(path)
+
+    rig.uploader._writer_factory = broken
+    rig.uploader.open()
+    rig.until(lambda: rig.states == [CONNECTING, ERROR])
+    assert rig.failures == ["서비스 계정 키 파일이 없습니다: secrets/service-account.json"]
+    rig.upload(1, 2)
+    qtbot.wait(50)
+    assert rig.cloud.calls == [] and rig.states == [CONNECTING, ERROR]
+    rig.uploader.close()
+    assert rig.states[-1] is DISCONNECTED
+
+    rig.uploader._writer_factory = rig.cloud.factory  # 키를 놓고 다시 시작
+    rig.open()
+    rig.until(lambda: rig.cloud.seqs == [1, 2])
+
+
+def test_queue_limit_applies_without_a_key(qtbot, cloud):
+    def broken(path):
+        raise ValueError("bad")
+
+    uploader = FirebaseUploader("agv01", FirebaseSettings(queue_limit=2), broken)
+    uploader.open()
+    for seq in range(1, 6):
+        uploader.upload(record(seq))
+    assert len(uploader._queue) == 2
+    uploader.close()
+
+
+# --- F-10: 사유와 로그 ---
+def test_reason_is_one_korean_line_and_the_log_hides_identities(rig, caplog):
+    rig.open()
+    rig.cloud.error = RuntimeError(
+        "denied for project demo-1234 (projects/demo-1234/databases/x)\n"
+        "see https://console.example/?project=demo-1234 or bot@demo-1234.iam.gserviceaccount.com"
+    )
+    with caplog.at_level(logging.DEBUG):
+        rig.upload(1)
+        rig.until(lambda: rig.failures)
+    assert "\n" not in rig.failures[0] and "denied" not in rig.failures[0]
+    assert "RuntimeError" in caplog.text and "denied" in caplog.text
+    assert "demo-1234" not in caplog.text + rig.failures[0]
+
+
+def test_key_errors_never_reach_the_log_text(rig, caplog):
+    def broken(path):
+        raise ValueError("private stuff from the key file")
+
+    rig.uploader._writer_factory = broken
+    with caplog.at_level(logging.DEBUG):
+        rig.uploader.open()
+        rig.until(lambda: rig.states == [CONNECTING, ERROR])
+    assert "ValueError" in caplog.text
+    assert "private stuff" not in caplog.text + rig.failures[0]
+
+
+# --- 스레드 배치 ---
+class _Requester(QObject):
+    open_requested = Signal()
+    close_requested = Signal()
+    upload_requested = Signal(object)
+
+
+def test_slots_run_in_the_uploader_thread(qtbot, cloud):
+    thread = QThread()
+    uploader, requester = FirebaseUploader("agv01", FirebaseSettings(queue_limit=1), cloud.factory), _Requester()
+    requester.open_requested.connect(uploader.open)
+    requester.upload_requested.connect(uploader.upload)
+    requester.close_requested.connect(uploader.close)
+    seen = []
+    uploader.state_changed.connect(lambda state: seen.append((state, QThread.currentThread())), Qt.DirectConnection)
+    uploader.upload_failed.connect(lambda _: seen.append(("dropped", QThread.currentThread())), Qt.DirectConnection)
+    cloud.gate.clear()
+    uploader.moveToThread(thread)
+    thread.start()
+    try:
+        requester.open_requested.emit()
+        requester.upload_requested.emit(record(1))
+        requester.upload_requested.emit(record(2))  # 상한 1을 넘겨 upload() 안에서 알림이 나온다
+        qtbot.waitUntil(lambda: {"dropped", CONNECTED} <= {what for what, _ in seen}, timeout=WAIT)
+        cloud.gate.set()
+        requester.close_requested.emit()
+        qtbot.waitUntil(lambda: seen[-1][0] is DISCONNECTED, timeout=WAIT)
+    finally:
+        cloud.gate.set()
+        thread.quit()
+        assert thread.wait(WAIT)
+    assert {where for _, where in seen} == {thread}

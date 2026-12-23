@@ -87,8 +87,8 @@ def _build_section(name: str, cls, values: dict):
         maximum = _MAXIMUMS.get((name, key))
         if maximum is not None and value > maximum:
             raise ConfigError(f"{where}: {maximum} 이하여야 합니다 ({value!r})")
-        if (name, key) in _PATH_PARTS and (not value or "/" in value or any(char.isspace() for char in value)):
-            raise ConfigError(f"{where}: 비어 있거나 '/' 또는 공백이 들어갈 수 없습니다 ({value!r})")
+        if (name, key) in _PATH_PARTS and (not value or any(char in "/+#" or char.isspace() for char in value)):
+            raise ConfigError(f"{where}: 비어 있거나 '/', '+', '#', 공백이 들어갈 수 없습니다 ({value!r})")
     return cls(**values)
 
 

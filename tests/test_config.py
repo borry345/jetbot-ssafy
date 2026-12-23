@@ -85,6 +85,8 @@ def test_qos_and_keepalive_are_read_and_range_is_explained(tmp_path):
         ('[app]\nagv_id = "a/b"', "[app] agv_id: "),
         ('[app]\nagv_id = "a b"', "[app] agv_id: "),
         ('[app]\nagv_id = "a\\tb"', "[app] agv_id: "),
+        ('[app]\nagv_id = "agv+"', "[app] agv_id: "),  # MQTT 와일드카드는 발행 토픽에 쓸 수 없다
+        ('[app]\nagv_id = "#"', "[app] agv_id: "),
     ],
 )
 def test_port_range_and_agv_id_are_checked(tmp_path, body, message):  # F-11: 토픽과 문서 경로에 들어간다

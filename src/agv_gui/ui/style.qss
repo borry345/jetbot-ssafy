@@ -1,7 +1,7 @@
 /* AGV 원격 관제 — 목업 기준 스타일
    잉크 #16242F / 바탕 #E8ECEF / 강조(안전 노랑) #F5B800 */
 
-QMainWindow, QWidget#centralwidget, QWidget#body {
+QMainWindow, QWidget#centralwidget, QWidget#body, QStackedWidget#pages {
     background: #E8ECEF;
 }
 QWidget {
@@ -22,17 +22,18 @@ QFrame#topBar QLabel[state="disconnected"] { color: #8A97A0; }
 QFrame#topBar QLabel[state="error"]        { color: #FF8A80; }
 
 /* 버튼 공통 */
-QPushButton {
+QPushButton, QToolButton {
     background: #FFFFFF;
     border: 2px solid #16242F;
     border-radius: 6px;
     font-weight: 600;
     padding: 4px 8px;
 }
-QPushButton:pressed {
+QToolButton { padding: 2px; }
+QPushButton:pressed, QToolButton:pressed, QToolButton:checked {
     background: #F5B800;
 }
-QPushButton:disabled {
+QPushButton:disabled, QToolButton:disabled {
     background: #EEF1F3;
     border-color: #C3CCD2;
     color: #A3AEB6;
@@ -42,9 +43,49 @@ QPushButton:disabled {
 QPushButton#btnStart { font-size: 16px; }
 QPushButton#btnStart[session="idle"] { background: #F5B800; }
 QPushButton#btnStart[session="idle"]:pressed { background: #D9A300; }
-QPushButton#btnStart[session="active"] { background: #16242F; color: #FFFFFF; }
+QPushButton#btnStart[session="active"] { background: #16242F; color: #FFFFFF; border-color: #C3CCD2; }
 QPushButton#btnStart[session="active"]:pressed { background: #2B3F4E; }
 QPushButton#btnStart[session="active"]:disabled { background: #8A97A0; border-color: #8A97A0; color: #E8ECEF; }
+
+/* 정지: 상단 바에서 언제나 눈에 띄어야 한다 */
+QPushButton#btnStop { font-size: 17px; background: #B3261E; color: #FFFFFF; border-color: #FFFFFF; }
+QPushButton#btnStop:pressed { background: #7F1A14; }
+QPushButton#btnStop:disabled { background: #3A4B5A; color: #9AA7B2; border-color: #5A6B79; }
+
+/* AGV 상태 줄 */
+QFrame#statusStrip { background: #FFFFFF; border-bottom: 1px solid #C3CCD2; }
+QFrame#statusStrip QLabel { font-size: 14px; font-weight: 600; }
+QLabel#lblModeCaption, QLabel#lblTaskCaption, QLabel#lblCarryingCaption, QLabel#lblResultCaption {
+    color: #51606C; font-weight: 400;
+}
+QFrame#statusStrip QLabel[mode="remote"] { color: #1A6B3C; }
+QFrame#statusStrip QLabel[mode="auto"], QFrame#statusStrip QLabel[mode="idle"] { color: #8A4B00; }
+
+/* 탭 */
+QPushButton#btnTabControl, QPushButton#btnTabFlow, QPushButton#btnTabRecords { font-size: 14px; }
+QPushButton#btnTabControl:checked, QPushButton#btnTabFlow:checked, QPushButton#btnTabRecords:checked {
+    background: #16242F; color: #FFFFFF;
+}
+QLabel#lblNotice { color: #8A4B00; font-weight: 600; }
+QLabel#lblDriveHint, QLabel#lblFlowHint, QLabel#lblPromptHint { color: #51606C; }
+
+/* 자율주행 */
+QPushButton#btnRunFlow { font-size: 16px; }
+QPushButton#btnRunFlow:enabled { background: #F5B800; }
+QPushButton#btnRunFlow:pressed { background: #D9A300; }
+QLabel#lblFlowTitle, QLabel#lblFlowCount { font-size: 14px; font-weight: 600; }
+QListWidget { background: #FFFFFF; border: 1px solid #C3CCD2; border-radius: 6px; font-size: 14px; }
+QListWidget::item { border-bottom: 1px solid #DDE3E8; padding-left: 8px; }
+QListWidget::item:selected { background: #F5B800; color: #16242F; }
+QListWidget:disabled { color: #8A97A0; }
+QListWidget::item:selected:disabled { background: #EEF1F3; color: #8A97A0; }
+
+/* AGV 확인창 */
+QFrame#promptOverlay { background: rgba(22, 36, 47, 153); }
+QFrame#promptCard { background: #FFFFFF; border: 2px solid #16242F; border-radius: 10px; }
+QLabel#lblPromptTitle { font-size: 16px; font-weight: 700; }
+QLabel#lblPromptLeft { font-size: 14px; font-weight: 600; color: #8A4B00; }
+QLabel#lblPromptText { font-size: 15px; }
 
 /* 그룹 */
 QGroupBox {

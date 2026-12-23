@@ -80,11 +80,12 @@ def test_resend_when_closed_is_dropped(link):
 
 
 def test_sensing_ticks_are_deterministic(link, capture, qtbot):
+    REST = {"mode": "remote", "task": "", "carrying": False, "result": ""}
     got = capture(link.sensing_received)
     link.open()
     qtbot.waitUntil(lambda: len(got) >= 2, timeout=2000)
-    assert got[0] == ("agv01", {"battery": 100, "speed": 0.1}, None)
-    assert got[1] == ("agv01", {"battery": 99, "speed": 0.2}, None)
+    assert got[0] == ("agv01", {"battery": 100, "speed": 0.1, **REST}, None)
+    assert got[1] == ("agv01", {"battery": 99, "speed": 0.2, **REST}, None)
 
 
 def test_no_sensing_before_open(link, capture, qtbot):

@@ -213,6 +213,7 @@ def test_tables_show_15_rows_without_scrolling_at_min_size(qtbot):
     qtbot.addWidget(window)
     window.resize(1024, 600)
     window.show()
+    qtbot.mouseClick(window.ui.btnTabRecords, Qt.LeftButton)
     for seq in range(1, 16):
         commands.append(CommandRecord(seq, NOW, "forward", "전진"))
         sensing.append(SensingRecord(seq, NOW, "agv01", {"battery": 87, "speed": 0.4}))

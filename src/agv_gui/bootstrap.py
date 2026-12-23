@@ -142,7 +142,11 @@ def build(settings: Settings, registry: CommandRegistry | None = None) -> AppCon
     window.command_pressed.connect(controller.on_command_pressed)
     window.command_released.connect(controller.on_command_released)
     window.input_interrupted.connect(controller.on_input_interrupted)
+    window.workflow_requested.connect(controller.on_workflow_requested)
+    window.answer_requested.connect(controller.on_answer_requested)
     # 컨트롤러 → 화면
+    controller.agv_status_changed.connect(window.set_agv_status)
+    controller.lock_changed.connect(window.set_locked)
     controller.session_state_changed.connect(window.set_session_state)
 
     # 컨트롤러 ↔ AGV 링크 (스레드가 달라 큐 연결이 된다)

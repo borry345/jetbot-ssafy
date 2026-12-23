@@ -9,7 +9,8 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from agv_gui.domain.commands import CommandRegistry, CommandSpec
+from agv_gui.domain.agv_status import AgvStatus
+from agv_gui.domain.commands import STOP_ID, CommandRegistry, CommandSpec, answer_command, workflow_command
 from agv_gui.domain.records import CommandRecord, CommandStatus, SensingRecord
 from agv_gui.domain.sequence import SequenceCounter
 from agv_gui.domain.states import LinkState, SessionState
@@ -19,6 +20,8 @@ log = logging.getLogger(__name__)
 
 class SessionController(QObject):
     session_state_changed = Signal(object)  # SessionState
+    agv_status_changed = Signal(object)     # AgvStatus. 알 수 없으면 None
+    lock_changed = Signal(bool)             # AGV가 작업 중이라 조종을 잠그는가
     link_open_requested = Signal()
     link_close_requested = Signal()
     uploader_open_requested = Signal()
@@ -51,6 +54,7 @@ class SessionController(QObject):
         # 지금 유효한 주행(hold) 명령. 한 번에 하나만 유효하다 (FR-17).
         self._active: CommandSpec | None = None
         self._active_seq = 0
+        self._locked = False
         self._cloud_state = LinkState.DISCONNECTED
         self._link_closed = True
         self._cloud_closed = True
@@ -85,6 +89,8 @@ class SessionController(QObject):
         self._link_closed = False
         self._cloud_closed = self._cloud_state is LinkState.ERROR
         self._set_state(SessionState.STOPPING)
+        self.agv_status_changed.emit(None)
+        self._set_locked(False)
         self._stopping_timer.start()
         self.link_close_requested.emit()
         self.uploader_close_requested.emit()
@@ -95,6 +101,9 @@ class SessionController(QObject):
             self._set_state(SessionState.RUNNING)
         elif state is not LinkState.CONNECTED and self._state is SessionState.RUNNING:
             self._abandon_active()
+            # 잠금은 풀지 않는다. 끊긴 동안에도 AGV의 작업은 계속되므로, 재접속 직후의 주행 버튼이
+            # 작업을 취소하지 않게 다음 센싱이 올 때까지 마지막 판단을 유지한다.
+            self.agv_status_changed.emit(None)
         elif state is LinkState.DISCONNECTED and self._state is SessionState.STOPPING:
             self._link_closed = True
             self._finish_stopping()
@@ -116,6 +125,11 @@ class SessionController(QObject):
         except KeyError:
             log.warning("등록되지 않은 명령: %s", command_id)
             return
+        if spec.id == STOP_ID:
+            self._stop_now(spec)
+            return
+        if self._locked:
+            return
         if spec.mode == "hold" and self._active is not None and self._active.release_id != spec.release_id:
             # 뗄 때 보낼 명령이 다른 hold 명령(예: 주행 중 리프트)으로 바뀌면,
             # 앞의 명령을 먼저 끝내야 그 동작이 멈추지 않은 채 남지 않는다.
@@ -135,6 +149,17 @@ class SessionController(QObject):
     def on_input_interrupted(self) -> None:
         self._release_active()
 
+    @Slot(object)
+    def on_workflow_requested(self, steps) -> None:
+        if self._state is SessionState.RUNNING and not self._locked and steps:
+            self._execute(workflow_command(steps))
+
+    @Slot(int, str)
+    def on_answer_requested(self, prompt_id: int, choice: str) -> None:
+        # 확인창은 작업 중에 뜨므로 잠금과 상관없이 보낸다.
+        if self._state is SessionState.RUNNING:
+            self._execute(answer_command(prompt_id, choice))
+
     @Slot(int, bool, str)
     def on_command_result(self, seq: int, ok: bool, error: str) -> None:
         status = CommandStatus.SENT if ok else CommandStatus.FAILED
@@ -151,11 +176,23 @@ class SessionController(QObject):
         record = SensingRecord(self._sensing_seq.next(), self._clock(), device_id, data, device_ts)
         self._sensing_model.append(record)
         self.upload_requested.emit(record)
+        status = AgvStatus.from_data(data)
+        self._set_locked(status.locked)
+        self.agv_status_changed.emit(status)
 
     # --- 내부 ---
     def _set_state(self, state: SessionState) -> None:
         self._state = state
         self.session_state_changed.emit(state)
+
+    def _set_locked(self, locked: bool) -> None:
+        if locked == self._locked:
+            return
+        self._locked = locked
+        if locked:
+            # 정지를 보내면 AGV가 방금 시작한 작업이 취소되므로 누름만 버린다.
+            self._abandon_active()
+        self.lock_changed.emit(locked)
 
     def _finish_stopping(self) -> None:
         if self._link_closed and self._cloud_closed:
@@ -183,10 +220,18 @@ class SessionController(QObject):
         self._resend_timer.stop()
         self._execute(self._registry.get(spec.release_id))
 
-    def _abandon_active(self) -> None:
-        """누름을 버린다. 버튼을 계속 누르고 있어도 재접속 뒤에 다시 움직이지 않는다.
+    def _stop_now(self, spec: CommandSpec) -> None:
+        """정지 버튼. 누르고 있던 명령이 있으면 함께 끝내 재송신이 AGV를 다시 움직이지 않게 한다."""
+        active = self._active
+        self._release_active()
+        if active is None or active.release_id != spec.id:
+            self._execute(spec)
 
-        정지는 보낼 곳이 없으므로 만들지 않는다. 재접속한 링크가 스스로 보낸다 (명세서 4장).
+    def _abandon_active(self) -> None:
+        """정지를 보내지 않고 누름을 버린다. 버튼을 계속 누르고 있어도 다시 움직이지 않는다.
+
+        연결이 끊겼을 때는 보낼 곳이 없고 재접속한 링크가 스스로 정지를 보낸다 (명세서 4장).
+        AGV가 작업을 시작했을 때는 정지가 그 작업을 취소하므로 보내면 안 된다.
         """
         self._active = None
         self._resend_timer.stop()

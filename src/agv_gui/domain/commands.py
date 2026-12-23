@@ -3,9 +3,17 @@
 새 조종 버튼은 CommandRegistry에 CommandSpec 1건을 추가하면 생긴다 (FR-14).
 """
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 MODES = ("hold", "click")
+STOP_ID = "stop"
+# 목적지 색상 → 화면 이름
+COLORS = {"yellow": "노랑", "red": "빨강", "green": "초록", "orange": "주황", "purple": "보라", "blue": "파랑"}
+# 확인창 응답 값 → 화면 이름
+CHOICES = {
+    "retry": "다시 보정", "continue": "이번만 진행", "cancel": "작업 취소",
+    "left": "왼쪽으로 한 번", "forward": "앞으로 한 번", "back": "뒤로 한 번", "right": "오른쪽으로 한 번",
+}
 
 
 @dataclass(frozen=True)
@@ -13,7 +21,7 @@ class CommandSpec:
     id: str
     label: str
     payload: Mapping[str, Any]
-    group: str = "extra"           # "drive": 방향 패드, "extra": 확장 영역
+    group: str = "extra"           # "drive": 방향 패드, "extra": 확장 영역, 그 밖: 조종 탭의 묶음
     mode: str = "click"            # "hold": 누르는 동안 동작, "click": 1회 실행
     release_id: str | None = None  # hold 명령을 뗄 때 보낼 명령의 id
     shortcut: str | None = None    # 키보드 단축키 (예: "Up")
@@ -64,6 +72,35 @@ def _drive(command_id: str, label: str, shortcut: str, slot: str) -> CommandSpec
     )
 
 
+def _task(command_id: str, label: str, group: str) -> CommandSpec:
+    return CommandSpec(command_id, label, {"cmd": command_id}, group=group)
+
+
+def _arm(action: str, label: str) -> CommandSpec:
+    return CommandSpec(f"arm_{action}", label, {"cmd": "arm", "action": action}, group="arm")
+
+
+def go_id(color: str) -> str:
+    return f"go_{color}"
+
+
+def _go(color: str, name: str) -> CommandSpec:
+    particle = "로" if color == "purple" else "으로"  # 받침이 없는 이름은 '보라'뿐이다
+    return CommandSpec(go_id(color), f"{name}{particle} 이동", {"cmd": "go", "color": color}, group="go", visible=False)
+
+
+def workflow_command(steps: Sequence[Sequence[str]]) -> CommandSpec:
+    """순서대로 실행. 내용이 그때그때 달라 목록에 등록하지 않는다."""
+    payload = {"cmd": "workflow", "steps": [list(step) for step in steps]}
+    return CommandSpec("workflow", f"순서대로 실행 ({len(steps)}단계)", payload)
+
+
+def answer_command(prompt_id: int, choice: str) -> CommandSpec:
+    """확인창 응답."""
+    payload = {"cmd": "answer", "prompt_id": prompt_id, "choice": choice}
+    return CommandSpec("answer", f"확인 응답: {CHOICES.get(choice, choice)}", payload)
+
+
 def default_registry() -> CommandRegistry:
     return CommandRegistry(
         [
@@ -71,6 +108,23 @@ def default_registry() -> CommandRegistry:
             _drive("backward", "후진", "Down", "down"),
             _drive("left", "좌회전", "Left", "left"),
             _drive("right", "우회전", "Right", "right"),
-            CommandSpec("stop", "정지", {"cmd": "stop"}, group="drive", visible=False),
+            CommandSpec(STOP_ID, "정지", {"cmd": "stop"}, group="drive", visible=False),
+            *(_go(color, name) for color, name in COLORS.items()),
+            _task("pickup", "지우개 집기", "load"),
+            _task("release", "내려놓기", "load"),
+            _task("place_hold", "짐 내리기", "load"),
+            _task("place_release", "제자리 열기", "load"),
+            _task("prepare", "정렬 준비", "align"),
+            _task("align", "정렬 시작", "align"),
+            _task("lift", "지우개 들기", "align"),
+            _task("place", "초기 배치", "align"),
+            _task("ready", "기준 1회 등록", "reference"),
+            _task("reset", "다시 등록", "reference"),
+            _arm("up", "팔 올리기"),
+            _arm("down", "팔 내리기"),
+            _arm("open", "집게 열기"),
+            _arm("close", "집게 닫기"),
+            _arm("read", "위치 읽기"),
+            _arm("servo_home", "서보 초기화"),
         ]
     )

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QAbstractButton, QGridLayout, QPushButton
 
 from agv_gui.domain.commands import CommandRegistry, CommandSpec
 
-EXTRA_COLUMNS = 2
+COLUMNS = 2
 
 
 class CommandPanel(QObject):
@@ -21,11 +21,12 @@ class CommandPanel(QObject):
         self,
         registry: CommandRegistry,
         drive_buttons: Mapping[str, QAbstractButton],
-        extra_layout: QGridLayout,
+        group_layouts: Mapping[str, QGridLayout],
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._enabled = False
+        self._shortcuts_active = True
         self._buttons: dict[str, QAbstractButton] = {}  # 명령 id → 버튼
         self._shortcuts: dict[Qt.Key, CommandSpec] = {}
         self._keys_down: set[Qt.Key] = set()
@@ -33,13 +34,14 @@ class CommandPanel(QObject):
         for spec in registry.by_group("drive"):
             if spec.visible and spec.slot in drive_buttons:
                 self._bind(spec, drive_buttons[spec.slot])
-        for index, spec in enumerate(s for s in registry.by_group("extra") if s.visible):
-            button = QPushButton(spec.label)
-            button.setObjectName(f"btnCmd_{spec.id}")
-            button.setFocusPolicy(Qt.NoFocus)
-            button.setMinimumHeight(44)
-            extra_layout.addWidget(button, index // EXTRA_COLUMNS, index % EXTRA_COLUMNS)
-            self._bind(spec, button)
+        for group, layout in group_layouts.items():
+            for index, spec in enumerate(s for s in registry.by_group(group) if s.visible):
+                button = QPushButton(spec.label)
+                button.setObjectName(f"btnCmd_{spec.id}")
+                button.setFocusPolicy(Qt.NoFocus)
+                button.setMinimumHeight(44)
+                layout.addWidget(button, index // COLUMNS, index % COLUMNS)
+                self._bind(spec, button)
         self.set_enabled(False)
 
     def _bind(self, spec: CommandSpec, button: QAbstractButton) -> None:
@@ -58,6 +60,10 @@ class CommandPanel(QObject):
             self.release_all()
         for button in self._buttons.values():
             button.setEnabled(enabled)
+
+    def set_shortcuts_active(self, active: bool) -> None:
+        """방향 패드가 보이지 않는 탭에서는 키보드로도 움직이지 않게 한다."""
+        self._shortcuts_active = active
 
     def release_all(self) -> None:
         """눌린 모양만 해제한다. Signal은 방출하지 않는다."""
@@ -92,7 +98,7 @@ class CommandPanel(QObject):
         return True
 
     def _spec_for(self, event: QKeyEvent) -> CommandSpec | None:
-        if not self._enabled:
+        if not self._enabled or not self._shortcuts_active:
             return None
         try:
             return self._shortcuts.get(Qt.Key(event.key()))

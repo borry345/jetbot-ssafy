@@ -83,5 +83,9 @@ class MockAgvLink(AgvLink):
         data = {
             "battery": 100 - (self._tick - 1) % 100,
             "speed": round((self._tick % 5) * 0.1, 1),
+            "mode": "remote",
+            "task": "",
+            "carrying": False,
+            "result": "",
         }
         self.sensing_received.emit(self._device_id, data, None)

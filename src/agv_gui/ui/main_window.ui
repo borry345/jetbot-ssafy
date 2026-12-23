@@ -14,8 +14,8 @@
     <property name="bottomMargin"><number>0</number></property>
     <item>
      <widget class="QFrame" name="topBar">
-      <property name="minimumSize"><size><width>0</width><height>48</height></size></property>
-      <property name="maximumSize"><size><width>16777215</width><height>48</height></size></property>
+      <property name="minimumSize"><size><width>0</width><height>56</height></size></property>
+      <property name="maximumSize"><size><width>16777215</width><height>56</height></size></property>
       <layout class="QHBoxLayout" name="topBarLayout">
        <property name="spacing"><number>8</number></property>
        <property name="leftMargin"><number>16</number></property>
@@ -28,21 +28,42 @@
         </widget>
        </item>
        <item>
-        <spacer name="topBarSpacer">
+        <spacer name="titleGap">
          <property name="orientation"><enum>Qt::Horizontal</enum></property>
-         <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
+         <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
+         <property name="sizeHint" stdset="0"><size><width>8</width><height>20</height></size></property>
         </spacer>
        </item>
-      <item>
-       <widget class="QLabel" name="lblLinkCaption">
-        <property name="text"><string>AGV</string></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLabel" name="lblLinkState">
-        <property name="text"><string>● 연결 안 됨</string></property>
-       </widget>
-      </item>
+       <item>
+        <widget class="QPushButton" name="btnStart">
+         <property name="minimumSize"><size><width>96</width><height>44</height></size></property>
+         <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+         <property name="text"><string>시작</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btnStop">
+         <property name="minimumSize"><size><width>150</width><height>44</height></size></property>
+         <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+         <property name="text"><string>정지</string></property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="topBarSpacer">
+         <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         <property name="sizeHint" stdset="0"><size><width>0</width><height>20</height></size></property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblLinkCaption">
+         <property name="text"><string>AGV</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblLinkState">
+         <property name="text"><string>● 연결 안 됨</string></property>
+        </widget>
+       </item>
        <item>
         <spacer name="stateGap">
          <property name="orientation"><enum>Qt::Horizontal</enum></property>
@@ -50,149 +71,683 @@
          <property name="sizeHint" stdset="0"><size><width>16</width><height>20</height></size></property>
         </spacer>
        </item>
-      <item>
-       <widget class="QLabel" name="lblCloudCaption">
-        <property name="text"><string>Cloud</string></property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLabel" name="lblCloudState">
-        <property name="text"><string>● 연결 안 됨</string></property>
-       </widget>
-      </item>
+       <item>
+        <widget class="QLabel" name="lblCloudCaption">
+         <property name="text"><string>Cloud</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblCloudState">
+         <property name="text"><string>● 연결 안 됨</string></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QFrame" name="statusStrip">
+      <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
+      <property name="maximumSize"><size><width>16777215</width><height>32</height></size></property>
+      <layout class="QHBoxLayout" name="statusStripLayout">
+       <property name="spacing"><number>8</number></property>
+       <property name="leftMargin"><number>16</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>16</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <widget class="QLabel" name="lblModeCaption">
+         <property name="text"><string>모드</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblMode">
+         <property name="textFormat"><enum>Qt::PlainText</enum></property>
+         <property name="text"><string>-</string></property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="gapMode">
+         <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
+         <property name="sizeHint" stdset="0"><size><width>14</width><height>20</height></size></property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblTaskCaption">
+         <property name="text"><string>작업</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblTask">
+         <property name="textFormat"><enum>Qt::PlainText</enum></property>
+         <property name="text"><string>-</string></property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="gapTask">
+         <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
+         <property name="sizeHint" stdset="0"><size><width>14</width><height>20</height></size></property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblCarryingCaption">
+         <property name="text"><string>적재</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblCarrying">
+         <property name="textFormat"><enum>Qt::PlainText</enum></property>
+         <property name="text"><string>-</string></property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="gapCarrying">
+         <property name="orientation"><enum>Qt::Horizontal</enum></property>
+         <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
+         <property name="sizeHint" stdset="0"><size><width>14</width><height>20</height></size></property>
+        </spacer>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblResultCaption">
+         <property name="text"><string>결과</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lblResult">
+         <property name="textFormat"><enum>Qt::PlainText</enum></property>
+         <property name="sizePolicy"><sizepolicy hsizetype="Ignored" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+         <property name="text"><string>-</string></property>
+        </widget>
+       </item>
       </layout>
      </widget>
     </item>
     <item>
      <widget class="QWidget" name="body">
-      <layout class="QHBoxLayout" name="bodyLayout">
-       <property name="spacing"><number>12</number></property>
-       <property name="leftMargin"><number>12</number></property>
-       <property name="topMargin"><number>12</number></property>
-       <property name="rightMargin"><number>12</number></property>
-       <property name="bottomMargin"><number>12</number></property>
+      <layout class="QVBoxLayout" name="bodyLayout">
+       <property name="spacing"><number>0</number></property>
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
        <item>
-        <widget class="QFrame" name="controlPanel">
-         <property name="minimumSize"><size><width>248</width><height>0</height></size></property>
-         <property name="maximumSize"><size><width>248</width><height>16777215</height></size></property>
-         <layout class="QVBoxLayout" name="controlLayout">
-          <property name="spacing"><number>12</number></property>
-          <property name="leftMargin"><number>0</number></property>
-          <property name="topMargin"><number>0</number></property>
-          <property name="rightMargin"><number>0</number></property>
-          <property name="bottomMargin"><number>0</number></property>
-          <item>
-           <widget class="QPushButton" name="btnStart">
-            <property name="minimumSize"><size><width>0</width><height>52</height></size></property>
-            <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-            <property name="text"><string>시작</string></property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QGroupBox" name="grpDrive">
-            <property name="title"><string>주행</string></property>
-            <layout class="QGridLayout" name="drivePadLayout">
-             <property name="spacing"><number>6</number></property>
-        <item row="0" column="1">
-         <widget class="QPushButton" name="btnUp">
-          <property name="minimumSize"><size><width>64</width><height>64</height></size></property>
-          <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-          <property name="text"><string>▲&#10;전진</string></property>
-         </widget>
-        </item>
-        <item row="1" column="0">
-         <widget class="QPushButton" name="btnLeft">
-          <property name="minimumSize"><size><width>64</width><height>64</height></size></property>
-          <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-          <property name="text"><string>◀&#10;좌회전</string></property>
-         </widget>
-        </item>
-        <item row="1" column="2">
-         <widget class="QPushButton" name="btnRight">
-          <property name="minimumSize"><size><width>64</width><height>64</height></size></property>
-          <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-          <property name="text"><string>▶&#10;우회전</string></property>
-         </widget>
-        </item>
-        <item row="2" column="1">
-         <widget class="QPushButton" name="btnDown">
-          <property name="minimumSize"><size><width>64</width><height>64</height></size></property>
-          <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-          <property name="text"><string>▼&#10;후진</string></property>
-         </widget>
-        </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QGroupBox" name="grpExtra">
-            <property name="title"><string>추가 기능</string></property>
-            <layout class="QGridLayout" name="extraCommandLayout">
-             <property name="spacing"><number>6</number></property>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <spacer name="controlSpacer">
-            <property name="orientation"><enum>Qt::Vertical</enum></property>
-            <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
-           </spacer>
-          </item>
-         </layout>
-        </widget>
+        <layout class="QHBoxLayout" name="tabRowLayout">
+         <property name="spacing"><number>8</number></property>
+         <property name="leftMargin"><number>12</number></property>
+         <property name="topMargin"><number>6</number></property>
+         <property name="rightMargin"><number>12</number></property>
+         <property name="bottomMargin"><number>0</number></property>
+         <item>
+          <widget class="QPushButton" name="btnTabControl">
+           <property name="minimumSize"><size><width>120</width><height>38</height></size></property>
+           <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+           <property name="checkable"><bool>true</bool></property>
+           <property name="autoExclusive"><bool>true</bool></property>
+           <property name="checked"><bool>true</bool></property>
+           <property name="text"><string>조종</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnTabFlow">
+           <property name="minimumSize"><size><width>120</width><height>38</height></size></property>
+           <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+           <property name="checkable"><bool>true</bool></property>
+           <property name="autoExclusive"><bool>true</bool></property>
+           <property name="text"><string>자율주행</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnTabRecords">
+           <property name="minimumSize"><size><width>120</width><height>38</height></size></property>
+           <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+           <property name="checkable"><bool>true</bool></property>
+           <property name="autoExclusive"><bool>true</bool></property>
+           <property name="text"><string>기록</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="lblNotice">
+           <property name="text"><string/></property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="tabRowSpacer">
+           <property name="orientation"><enum>Qt::Horizontal</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>0</width><height>20</height></size></property>
+          </spacer>
+         </item>
+        </layout>
        </item>
-      <item>
-       <widget class="QFrame" name="commandPane">
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-          <horstretch>5</horstretch><verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <layout class="QVBoxLayout" name="commandPaneLayout">
-         <property name="spacing"><number>6</number></property>
+       <item>
+        <layout class="QGridLayout" name="pagesLayout">
+         <property name="spacing"><number>0</number></property>
          <property name="leftMargin"><number>0</number></property>
          <property name="topMargin"><number>0</number></property>
          <property name="rightMargin"><number>0</number></property>
          <property name="bottomMargin"><number>0</number></property>
-         <item>
-          <widget class="QLabel" name="lblCommandTitle">
-           <property name="text"><string>Command Table</string></property>
+         <item row="0" column="0">
+          <widget class="QStackedWidget" name="pages">
+           <property name="currentIndex"><number>0</number></property>
+           <widget class="QWidget" name="pageControl">
+            <layout class="QHBoxLayout" name="pageControlLayout">
+             <property name="spacing"><number>12</number></property>
+             <property name="leftMargin"><number>12</number></property>
+             <property name="topMargin"><number>8</number></property>
+             <property name="rightMargin"><number>12</number></property>
+             <property name="bottomMargin"><number>8</number></property>
+             <item>
+              <widget class="QWidget" name="drivePane">
+               <property name="minimumSize"><size><width>256</width><height>0</height></size></property>
+               <property name="maximumSize"><size><width>300</width><height>16777215</height></size></property>
+               <layout class="QVBoxLayout" name="drivePaneLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QGroupBox" name="grpDrive">
+                  <property name="title"><string>주행</string></property>
+                  <layout class="QGridLayout" name="drivePadLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                   <item row="0" column="1">
+                    <widget class="QPushButton" name="btnUp">
+                     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                     <property name="minimumSize"><size><width>64</width><height>72</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>▲&#10;전진</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="0">
+                    <widget class="QPushButton" name="btnLeft">
+                     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                     <property name="minimumSize"><size><width>64</width><height>72</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>◀&#10;좌회전</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="2">
+                    <widget class="QPushButton" name="btnRight">
+                     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                     <property name="minimumSize"><size><width>64</width><height>72</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>▶&#10;우회전</string></property>
+                    </widget>
+                   </item>
+                   <item row="2" column="1">
+                    <widget class="QPushButton" name="btnDown">
+                     <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                     <property name="minimumSize"><size><width>64</width><height>72</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>▼&#10;후진</string></property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lblDriveHint">
+                  <property name="wordWrap"><bool>true</bool></property>
+                  <property name="text"><string>누르는 동안 움직이고, 떼면 멈춥니다. 키보드 방향키도 같습니다.</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="driveSpacer">
+                  <property name="orientation"><enum>Qt::Vertical</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+                 </spacer>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="taskPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="taskPaneLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QGroupBox" name="grpGo">
+                  <property name="title"><string>이동</string></property>
+                  <layout class="QVBoxLayout" name="goLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                   <item>
+                    <layout class="QGridLayout" name="goColorLayout">
+                     <property name="spacing"><number>6</number></property>
+                     <property name="leftMargin"><number>0</number></property>
+                     <property name="topMargin"><number>0</number></property>
+                     <property name="rightMargin"><number>0</number></property>
+                     <property name="bottomMargin"><number>0</number></property>
+                    </layout>
+                   </item>
+                   <item>
+                    <widget class="QPushButton" name="btnGo">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>이동</string></property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpLoad">
+                  <property name="title"><string>짐</string></property>
+                  <layout class="QGridLayout" name="loadCommandLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpAlign">
+                  <property name="title"><string>정렬</string></property>
+                  <layout class="QGridLayout" name="alignCommandLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="taskSpacer">
+                  <property name="orientation"><enum>Qt::Vertical</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+                 </spacer>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="armPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>1</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="armPaneLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QGroupBox" name="grpArm">
+                  <property name="title"><string>팔</string></property>
+                  <layout class="QGridLayout" name="armCommandLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpReference">
+                  <property name="title"><string>기준</string></property>
+                  <layout class="QGridLayout" name="referenceCommandLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpExtra">
+                  <property name="title"><string>추가 기능</string></property>
+                  <layout class="QGridLayout" name="extraCommandLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="armSpacer">
+                  <property name="orientation"><enum>Qt::Vertical</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+                 </spacer>
+                </item>
+               </layout>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="pageFlow">
+            <layout class="QHBoxLayout" name="pageFlowLayout">
+             <property name="spacing"><number>12</number></property>
+             <property name="leftMargin"><number>12</number></property>
+             <property name="topMargin"><number>8</number></property>
+             <property name="rightMargin"><number>12</number></property>
+             <property name="bottomMargin"><number>8</number></property>
+             <item>
+              <widget class="QWidget" name="flowEditPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>2</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="flowEditPaneLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QGroupBox" name="grpFlowColor">
+                  <property name="title"><string>이동 목적지</string></property>
+                  <layout class="QGridLayout" name="flowColorLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpFlowAdd">
+                  <property name="title"><string>단계 추가</string></property>
+                  <layout class="QGridLayout" name="flowAddLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                   <item row="0" column="0">
+                    <widget class="QPushButton" name="btnAddGo">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>+ 이동하기</string></property>
+                    </widget>
+                   </item>
+                   <item row="0" column="1">
+                    <widget class="QPushButton" name="btnAddAlign">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>+ 지우개 찾기</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="0">
+                    <widget class="QPushButton" name="btnAddPickup">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>+ 지우개 집기</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="1">
+                    <widget class="QPushButton" name="btnAddRelease">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>+ 지우개 놓기</string></property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QGroupBox" name="grpFlowEdit">
+                  <property name="title"><string>선택한 줄</string></property>
+                  <layout class="QGridLayout" name="flowEditLayout">
+                   <property name="spacing"><number>6</number></property>
+                   <property name="leftMargin"><number>0</number></property>
+                   <property name="topMargin"><number>0</number></property>
+                   <property name="rightMargin"><number>0</number></property>
+                   <property name="bottomMargin"><number>0</number></property>
+                   <item row="0" column="0">
+                    <widget class="QPushButton" name="btnStepUp">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>위로</string></property>
+                    </widget>
+                   </item>
+                   <item row="0" column="1">
+                    <widget class="QPushButton" name="btnStepDown">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>아래로</string></property>
+                    </widget>
+                   </item>
+                   <item row="0" column="2">
+                    <widget class="QPushButton" name="btnStepRecolor">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>목적지 변경</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="0">
+                    <widget class="QPushButton" name="btnStepRemove">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>삭제</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="1">
+                    <widget class="QPushButton" name="btnStepClear">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>비우기</string></property>
+                    </widget>
+                   </item>
+                   <item row="1" column="2">
+                    <widget class="QPushButton" name="btnStepExample">
+                     <property name="minimumSize"><size><width>0</width><height>44</height></size></property>
+                     <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                     <property name="text"><string>예시 복원</string></property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="flowSpacer">
+                  <property name="orientation"><enum>Qt::Vertical</enum></property>
+                  <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+                 </spacer>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QWidget" name="flowListPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Preferred"><horstretch>3</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="flowListPaneLayout">
+                <property name="spacing"><number>8</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <layout class="QHBoxLayout" name="flowHeaderLayout">
+                  <property name="spacing"><number>8</number></property>
+                  <property name="leftMargin"><number>0</number></property>
+                  <property name="topMargin"><number>0</number></property>
+                  <property name="rightMargin"><number>0</number></property>
+                  <property name="bottomMargin"><number>0</number></property>
+                  <item>
+                   <widget class="QLabel" name="lblFlowTitle">
+                    <property name="text"><string>실행 순서</string></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <spacer name="flowHeaderSpacer">
+                    <property name="orientation"><enum>Qt::Horizontal</enum></property>
+                    <property name="sizeHint" stdset="0"><size><width>0</width><height>20</height></size></property>
+                   </spacer>
+                  </item>
+                  <item>
+                   <widget class="QLabel" name="lblFlowCount">
+                    <property name="text"><string/></property>
+                   </widget>
+                  </item>
+                 </layout>
+                </item>
+                <item>
+                 <widget class="QListWidget" name="lstSteps">
+                  <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                  <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lblFlowHint">
+                  <property name="wordWrap"><bool>true</bool></property>
+                  <property name="text"><string>추가한 단계는 선택한 줄 바로 아래에 들어갑니다. 찾기는 정렬까지 실행합니다. 실행하면 목록 전체를 한 번에 보내며, 멈추려면 위의 정지를 누르세요.</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="btnRunFlow">
+                  <property name="minimumSize"><size><width>0</width><height>48</height></size></property>
+                  <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                  <property name="text"><string>순서대로 실행</string></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="pageRecords">
+            <layout class="QHBoxLayout" name="pageRecordsLayout">
+             <property name="spacing"><number>12</number></property>
+             <property name="leftMargin"><number>12</number></property>
+             <property name="topMargin"><number>8</number></property>
+             <property name="rightMargin"><number>12</number></property>
+             <property name="bottomMargin"><number>8</number></property>
+             <item>
+              <widget class="QFrame" name="commandPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>5</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="commandPaneLayout">
+                <property name="spacing"><number>6</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="lblCommandTitle">
+                  <property name="text"><string>Command Table</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QTableView" name="tblCommand">
+                  <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QFrame" name="sensingPane">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>6</horstretch><verstretch>0</verstretch></sizepolicy></property>
+               <layout class="QVBoxLayout" name="sensingPaneLayout">
+                <property name="spacing"><number>6</number></property>
+                <property name="leftMargin"><number>0</number></property>
+                <property name="topMargin"><number>0</number></property>
+                <property name="rightMargin"><number>0</number></property>
+                <property name="bottomMargin"><number>0</number></property>
+                <item>
+                 <widget class="QLabel" name="lblSensingTitle">
+                  <property name="text"><string>Sensing Table</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QTableView" name="tblSensing">
+                  <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+                 </widget>
+                </item>
+               </layout>
+              </widget>
+             </item>
+            </layout>
+           </widget>
           </widget>
          </item>
-         <item>
-          <widget class="QTableView" name="tblCommand">
-           <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+         <item row="0" column="0">
+          <widget class="QFrame" name="promptOverlay">
+           <layout class="QGridLayout" name="promptOverlayLayout">
+            <property name="spacing"><number>0</number></property>
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>0</number></property>
+            <item row="0" column="0" alignment="Qt::AlignCenter">
+             <widget class="QFrame" name="promptCard">
+              <property name="minimumSize"><size><width>520</width><height>0</height></size></property>
+              <property name="maximumSize"><size><width>520</width><height>16777215</height></size></property>
+              <layout class="QVBoxLayout" name="promptCardLayout">
+               <property name="spacing"><number>12</number></property>
+               <property name="leftMargin"><number>20</number></property>
+               <property name="topMargin"><number>16</number></property>
+               <property name="rightMargin"><number>20</number></property>
+               <property name="bottomMargin"><number>20</number></property>
+               <item>
+                <layout class="QHBoxLayout" name="promptHeaderLayout">
+                 <property name="spacing"><number>8</number></property>
+                 <property name="leftMargin"><number>0</number></property>
+                 <property name="topMargin"><number>0</number></property>
+                 <property name="rightMargin"><number>0</number></property>
+                 <property name="bottomMargin"><number>0</number></property>
+                 <item>
+                  <widget class="QLabel" name="lblPromptTitle">
+                   <property name="text"><string>AGV 확인 요청</string></property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="promptHeaderSpacer">
+                   <property name="orientation"><enum>Qt::Horizontal</enum></property>
+                   <property name="sizeHint" stdset="0"><size><width>0</width><height>20</height></size></property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lblPromptLeft">
+                   <property name="text"><string/></property>
+                  </widget>
+                 </item>
+                </layout>
+               </item>
+               <item>
+                <widget class="QLabel" name="lblPromptText">
+                 <property name="textFormat"><enum>Qt::PlainText</enum></property>
+                 <property name="wordWrap"><bool>true</bool></property>
+                 <property name="text"><string/></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QLabel" name="lblPromptHint">
+                 <property name="wordWrap"><bool>true</bool></property>
+                 <property name="text"><string>시간 안에 답하지 않으면 AGV가 작업을 취소합니다.</string></property>
+                </widget>
+               </item>
+               <item>
+                <layout class="QGridLayout" name="promptChoiceLayout">
+                 <property name="spacing"><number>6</number></property>
+                 <property name="leftMargin"><number>0</number></property>
+                 <property name="topMargin"><number>0</number></property>
+                 <property name="rightMargin"><number>0</number></property>
+                 <property name="bottomMargin"><number>0</number></property>
+                </layout>
+               </item>
+              </layout>
+             </widget>
+            </item>
+           </layout>
           </widget>
          </item>
         </layout>
-       </widget>
-      </item>
-      <item>
-       <widget class="QFrame" name="sensingPane">
-        <property name="sizePolicy">
-         <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-          <horstretch>6</horstretch><verstretch>0</verstretch>
-         </sizepolicy>
-        </property>
-        <layout class="QVBoxLayout" name="sensingPaneLayout">
-         <property name="spacing"><number>6</number></property>
-         <property name="leftMargin"><number>0</number></property>
-         <property name="topMargin"><number>0</number></property>
-         <property name="rightMargin"><number>0</number></property>
-         <property name="bottomMargin"><number>0</number></property>
-         <item>
-          <widget class="QLabel" name="lblSensingTitle">
-           <property name="text"><string>Sensing Table</string></property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QTableView" name="tblSensing">
-           <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
-          </widget>
-         </item>
-        </layout>
-       </widget>
-      </item>
+       </item>
       </layout>
      </widget>
     </item>

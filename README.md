@@ -186,3 +186,14 @@ python tests/stream_run.py    # 연속 주행
 ![AGV 발표 17 페이지](slides/slide-17.png)
 
 ![AGV 발표 18 페이지](slides/slide-18.png)
+
+---
+
+## 📂 폴더 안내
+
+| 위치 | 내용 |
+|---|---|
+| 최상위 | AGV (JetBot) 코드 |
+| [`rbp5/`](rbp5/README.md) | Raspberry Pi 5 관제 GUI |
+| [`web-firebase/`](web-firebase/README.md) | 실시간 관제 웹 대시보드 |
+| [`slides/`](slides) | 발표 자료 이미지 |

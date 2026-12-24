@@ -99,7 +99,7 @@ mosquitto_sub -h <브로커> -t 'agv/agv01/sensing' -v
 mosquitto_pub -h <브로커> -t agv/agv01/command -m '{"cmd":"forward","seq":1,"ts":"t"}'
 ```
 
-자세한 규약: [`agv-mqtt-handoff.md`](agv-mqtt-handoff.md) (방향·센싱), [`rbp5-gui-handoff.md`](rbp5-gui-handoff.md) (작업 명령)
+자세한 규약: [`agv-mqtt-handoff.md`](../rbp5/docs/agv-mqtt-handoff.md) (방향·센싱), [`rbp5-gui-handoff.md`](../rbp5/docs/rbp5-gui-handoff.md) (작업 명령)
 
 ### 정지 규칙
 
@@ -145,4 +145,4 @@ python tests/stream_run.py    # 연속 주행
 
 ## 📚 문서
 
-[`VERIFICATION.md`](VERIFICATION.md) 실기 확인 절차 · `PATCH_*.md` 변경 이력 · [`handoff/`](handoff/README.md) 기록 내보내기
+[`VERIFICATION.md`](VERIFICATION.md) 실기 확인 절차 · [`handoff/`](handoff/README.md) 기록 내보내기

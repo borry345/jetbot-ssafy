@@ -1,0 +1,22 @@
+{
+  "target": [
+    111.0,
+    163.0,
+    42.0,
+    29.0
+  ],
+  "pose": {
+    "up1": 515,
+    "up3": 512,
+    "up5": 696,
+    "down1": 515,
+    "down3": 729,
+    "down5": 697,
+    "down": 994,
+    "up": 528,
+    "opened": 516,
+    "closed": 399
+  },
+  "pending": [],
+  "pending_pose": null
+}

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agv-gui"
+version = "0.1.0"
+description = "AGV 원격 관제 GUI (Raspberry Pi 5)"
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.6,<7", "paho-mqtt>=2.1,<3", "firebase-admin>=6.5,<8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agv_gui = ["ui/*.qss"]
